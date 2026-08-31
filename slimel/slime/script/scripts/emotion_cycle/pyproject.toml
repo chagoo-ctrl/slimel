@@ -1,0 +1,47 @@
+# ============================================================
+# 脚本元数据（slimel 脚本系统规范）
+# 必需段：[tool.slimel.script]
+#   id          全局唯一标识（字母/数字/_/-），同时是配置命名空间
+#   name        菜单显示名
+#   type        "brain"=每帧驻留控制器 / "tool"=点击触发一次
+#   entry       入口，格式 "模块:函数"；brain 默认 "<id>:update"
+# 可选：description/author/version/requires_slimel/slot_size/permissions
+# 配置项：[tool.slimel.script.settings.<key>]，加载时注册到 SCRIPT_SETTINGS
+# ============================================================
+
+[tool.slimel.script]
+id = "emotion_cycle"
+name = "表情循环"
+description = "brain 示例：按固定周期在普通/眯眼/空心三种表情间循环切换"
+type = "brain"
+author = "slimel"
+version = "1.0.0"
+requires_slimel = ">=0.1.10"
+entry = "emotion_cycle:update"
+
+[tool.slimel.script.permissions]
+filesystem = false
+network = false
+subprocess = false
+
+# ---- 脚本配置项（编号由主程序分配，值持久化到 script_configs/）----
+
+[tool.slimel.script.settings.interval]
+label = "切换间隔(秒)"
+vtype = "float"
+vmin = 0.2
+vmax = 10.0
+step = 0.1
+default = 1.5
+desc = "每种表情持续的时间"
+
+[tool.slimel.script.settings.squeeze_enabled]
+label = "启用眯眼表情"
+vtype = "bool"
+default = true
+desc = "关闭后只在 normal/hollow 之间切换"
+
+[project]
+name = "emotion_cycle"
+version = "1.0.0"
+dependencies = []
