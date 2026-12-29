@@ -55,16 +55,21 @@ def test_connection_limit_rejects_busy():
 
         # 第 MAX_CONNECTIONS + 1 个：被拒（BUSY 响应或连接直接关闭），不能阻塞。
         c17 = _unix_client(server.address)
-        c17.send({"token": "secret", "action": "probe"})
         rejected = False
         try:
-            if c17.poll(2.0):
-                raw = c17.recv_bytes(MAX_MESSAGE_BYTES)
-                resp = pickle.loads(raw)
-                assert resp.get("error") == "BUSY"
+            # 服务端可能在 accept 后立刻回 BUSY 并关闭，此时 send 也会 BrokenPipe。
+            try:
+                c17.send({"token": "secret", "action": "probe"})
+            except OSError:
                 rejected = True
-            else:
-                rejected = True  # 连接被直接关闭
+            if not rejected:
+                if c17.poll(2.0):
+                    raw = c17.recv_bytes(MAX_MESSAGE_BYTES)
+                    resp = pickle.loads(raw)
+                    assert resp.get("error") == "BUSY"
+                    rejected = True
+                else:
+                    rejected = True  # 连接被直接关闭
         except (OSError, EOFError):
             rejected = True
         finally:
