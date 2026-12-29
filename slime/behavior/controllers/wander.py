@@ -17,17 +17,20 @@
 - physics.clamp
 - shapes._teardrop_geometry：台型+超椭圆圆角（DEV §17.4），漫游后方拉平变形复用
 """
+
 from __future__ import annotations
 
 import math
 import random
 from typing import TYPE_CHECKING
-from ...states import IDLE, FLY, STICK
+
 from ...physics import clamp
+from ...states import FLY, IDLE, STICK
 
 if TYPE_CHECKING:
-    from ...config import SlimeConfig
     from slime_ball import SlimeBall
+
+    from ...config import SlimeConfig
 
 
 class WanderController:
@@ -36,18 +39,18 @@ class WanderController:
     def __init__(self, cfg: "SlimeConfig") -> None:
         self.cfg = cfg
         self.active = False
-        self._idle_t = 0.0       # IDLE 发呆剩余秒数
-        self._stick_t = 0.0      # STICK 巡逻剩余秒数
-        self._target_angle = 0.0 # FLY 目标航向（弧度）
+        self._idle_t = 0.0  # IDLE 发呆剩余秒数
+        self._stick_t = 0.0  # STICK 巡逻剩余秒数
+        self._target_angle = 0.0  # FLY 目标航向（弧度）
         self._heading_timer = 0.0  # 距下次换航向的秒数
-        self._cruise_dir = 1     # 沿边方向：+1=顺时针，-1=逆时针
+        self._cruise_dir = 1  # 沿边方向：+1=顺时针，-1=逆时针
         self._stick_pause_t = 0.0  # 撞墙后停顿剩余秒数（等挤压回弹）
-        self._prev_wstate = None   # 上一帧状态（检测 FLY→STICK 过渡）
+        self._prev_wstate = None  # 上一帧状态（检测 FLY→STICK 过渡）
         # 动效平滑状态
-        self._dir_x = 0.0        # 平滑后前进方向
+        self._dir_x = 0.0  # 平滑后前进方向
         self._dir_y = 0.0
-        self._shape = 0.0        # 平滑后变形量 0~1
-        self._wave_t = 0.0       # 距下一个波发射的秒数
+        self._shape = 0.0  # 平滑后变形量 0~1
+        self._wave_t = 0.0  # 距下一个波发射的秒数
 
     # ---------- 启停 ----------
     def start(self, ctx: "SlimeBall") -> None:
@@ -125,7 +128,7 @@ class WanderController:
         self._heading_timer = random.uniform(0.5, 2.0)
 
     # ---------- FLY：定时换航向 + 平滑转向 + 巡航速度维持 ----------
-    def _update_fly(self, ctx: "SlimeBall", dt: float) -> None:
+    def _update_fly(self, ctx: "SlimeBall", dt: float) -> bool:
         cfg = self.cfg
         ds = ctx.dt_scale
         vx, vy = ctx.fly_vx, ctx.fly_vy
@@ -148,8 +151,7 @@ class WanderController:
                 diff -= math.tau
             while diff < -math.pi:
                 diff += math.tau
-            turn = max(-cfg.wander_fly_steer * ds,
-                       min(cfg.wander_fly_steer * ds, diff))
+            turn = max(-cfg.wander_fly_steer * ds, min(cfg.wander_fly_steer * ds, diff))
             new_ang = cur_ang + turn
             ctx.fly_vx = math.cos(new_ang) * spd
             ctx.fly_vy = math.sin(new_ang) * spd
@@ -168,7 +170,7 @@ class WanderController:
             return True
 
     # ---------- STICK：撞墙停顿 → 沿边巡逻 + 计时脱离 ----------
-    def _update_stick(self, ctx: "SlimeBall", dt: float) -> None:
+    def _update_stick(self, ctx: "SlimeBall", dt: float) -> bool:
         cfg = self.cfg
         ds = ctx.dt_scale
         # 撞墙停顿：不移动、不计时，冻结 squash 为撞击压扁量（保持粘滞形状）。

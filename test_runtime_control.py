@@ -1,4 +1,5 @@
 """单实例 + 本地控制通道测试。"""
+
 from __future__ import annotations
 
 import os
@@ -30,19 +31,25 @@ def main() -> int:
     check("第一个实例拿到锁", first.acquired is True, first)
     server = ControlServer("test-runtime", lambda req: {"ok": True, "action": req.get("action")})
     server.start()
-    guard.write_state(InstanceState(pid=os.getpid(), version="0.1.33",
-                                    control_address=server.address,
-                                    control_token=server.token, install_dir=str(tmp)))
+    guard.write_state(
+        InstanceState(
+            pid=os.getpid(),
+            version="0.1.33",
+            control_address=server.address,
+            control_token=server.token,
+            install_dir=str(tmp),
+        )
+    )
 
     second = SingleInstanceGuard(tmp, name="Test", version="0.1.33")
     result = second.acquire()
     check("第二个实例识别已运行", result.acquired is False and result.already_running is True, result)
 
     out = []
+
     def worker():
         try:
-            out.append(ControlClient.request(server.address, {"action": "ping"},
-                                             server.token, timeout=5.0))
+            out.append(ControlClient.request(server.address, {"action": "ping"}, server.token, timeout=5.0))
         except Exception as exc:  # noqa: BLE001
             out.append(repr(exc))
 
@@ -57,10 +64,12 @@ def main() -> int:
     guard.release()
     check("释放后无实例状态", not (tmp / "instance.json").exists())
     import shutil
+
     shutil.rmtree(tmp, ignore_errors=True)
     print("\n===== 单实例/控制通道测试：%d 通过 / %d 失败 =====" % (4 - len(failures), len(failures)))
-    return 1 if failures else 0
+    assert not failures, failures
+    return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def test_test_runtime_control():
+    main()

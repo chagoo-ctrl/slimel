@@ -1,4 +1,5 @@
 """更新宿主：helper 通过控制通道操作 core；core 未运行时用进程方式兜底。"""
+
 from __future__ import annotations
 
 import os
@@ -24,8 +25,7 @@ class UpdateHost(Protocol):
 
 
 class HelperHost:
-    def __init__(self, root: str | Path, control_address: str = "", token: str = "",
-                 logger=None):
+    def __init__(self, root: str | Path, control_address: str = "", token: str = "", logger=None):
         self.root = Path(root)
         self.control_address = control_address
         self.token = token
@@ -93,7 +93,7 @@ class HelperHost:
             import ctypes
 
             PROCESS_TERMINATE = 0x0001
-            kernel32 = ctypes.windll.kernel32
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]  # 仅 Windows 提供 ctypes.windll
             kernel32.OpenProcess.restype = ctypes.c_void_p
             kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
             kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
@@ -114,8 +114,12 @@ class HelperHost:
             if pythonw.exists():
                 exe = pythonw
         cmd = [str(exe), str(self.root / "slime_ball.py")]
-        kwargs: dict[str, Any] = {"cwd": str(self.root), "stdin": subprocess.DEVNULL,
-                                  "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        kwargs: dict[str, Any] = {
+            "cwd": str(self.root),
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
         if os.name == "nt":
             kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
         else:
@@ -134,8 +138,9 @@ class HelperHost:
             if inst is not None and inst.pid != last_pid and pid_alive(inst.pid):
                 last_pid = inst.pid
                 try:
-                    resp = ControlClient.request(inst.control_address, {"action": "ping"},
-                                                 inst.control_token, timeout=1.5)
+                    resp = ControlClient.request(
+                        inst.control_address, {"action": "ping"}, inst.control_token, timeout=1.5
+                    )
                     if resp.get("ok"):
                         return True
                 except ControlError:

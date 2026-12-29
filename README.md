@@ -100,8 +100,9 @@ slime/
 
 ```python
 from slime import get_editable_settings, get_setting_by_id
-get_editable_settings(w.cfg)   # 所有可自定义设置
-get_setting_by_id(8009)        # 按编号查 SettingSpec
+
+get_editable_settings(w.cfg)  # 所有可自定义设置
+get_setting_by_id(8009)  # 按编号查 SettingSpec
 ```
 
 菜单里改过的标量设置（布尔/数值，以及 `capture_mode` 这类固定取值枚举）会写入**安装根目录**的
@@ -110,7 +111,7 @@ get_setting_by_id(8009)        # 按编号查 SettingSpec
 全部默认。更新器只替换 `slime/` 与 `slime_ball.py`，升级 core 不影响这份偏好。
 
 ## 扩展
-- **脚本系统（推荐）**：在 `slime/script/scripts/` 放入「`pyproject.toml` + `__init__.py`」目录包即可被自动加载，右键「脚本」菜单调用。`tool` 型点击执行一次 `run(ctx)`（异常不熔断、可重复点击）；多任务 tool 可实现 `get_menu(ctx)`/`on_action(ctx,id)` 渲染独立任务子页面（长任务自动后台执行、运行中防重入）；`brain` 型启用后每帧执行 `update(ctx, dt)`（连续失败 5 次熔断，菜单点击即可重启用）；后台动作可用 `ctx.request_table(...)` 在史莱姆身体内展开可编辑表格（同步等待，str 只读/int/float 可编辑数值/text 可编辑文本，单击格输入、Tab 跳格、滚轮翻行、底栏左确认右取消，Enter 确认/Esc 取消，取消返回 None，设置里可回退系统弹窗），或用更简的 `ctx.request_input(title,[(key,label,kind,默认值)])` 做一行式输入（返回 dict/None）；脚本还可用 `[tool.slimel.script.receive]` 声明通道、实现 `on_message` 接收本地消息总线（`127.0.0.1:18923/msg/<脚本id>/<通道>`，供浏览器扩展等外部程序推送）。脚本配置项自动注册到独立的 `SCRIPT_SETTINGS`（编号 20000~40000，槽位随配置项数自动扩容）并按 key 持久化为 JSON；brain 开关与任务动作点击后菜单保持在当前页。**脚本缺第三方库时**：脚本菜单该项标为 `[缺依赖]`，点击可在史莱姆内确认后自动调用 pip 按 `pyproject.toml` 的 dependencies 安装（输出实时显示在只读菜单内、不弹命令行窗口，安装时身体边缘有顺时针忙碌波，右键可取消），装完自动重载。**脚本随主程序自启动**：在 `pyproject.toml` 写 `[tool.slimel.script.autostart]`（可只写 `enabled=true`，也可指定 `action/stop_action/delay`），主程序启动后按延迟在动作线程拉起；不想自启就不写，脚本完全不受影响；还可用 `on_autostart/on_autostart_stop` 自定义启停、用 `get_autostart_menu/on_autostart_action` 往自启页加自己的按钮。完整注册细则见 [slime/script/SCRIPT_GUIDE.md](slime/script/SCRIPT_GUIDE.md) 第 12 节。内置示例：`emotion_cycle`/`particle_burst`。业务型脚本独立分发，按 SCRIPT_GUIDE.md 放入 `scripts/` 即可加载。
+- **脚本系统（推荐）**：在 `slime/script/scripts/` 放入「`pyproject.toml` + `__init__.py`」目录包即可被自动加载，右键「脚本」菜单调用。`tool` 型点击执行一次 `run(ctx)`（异常不熔断、可重复点击）；多任务 tool 可实现 `get_menu(ctx)`/`on_action(ctx,id)` 渲染独立任务子页面（长任务自动后台执行、运行中防重入）；`brain` 型启用后每帧执行 `update(ctx, dt)`（连续失败 5 次熔断，菜单点击即可重启用）；后台动作可用 `ctx.request_table(...)` 在史莱姆身体内展开可编辑表格（同步等待，str 只读/int/float 可编辑数值/text 可编辑文本，单击格输入、Tab 跳格、滚轮翻行、底栏左确认右取消，Enter 确认/Esc 取消，取消返回 None，设置里可回退系统弹窗），或用更简的 `ctx.request_input(title,[(key,label,kind,默认值)])` 做一行式输入（返回 dict/None）；脚本还可用 `[tool.slimel.script.receive]` 声明通道、实现 `on_message` 接收本地消息总线（`127.0.0.1:18923/msg/<脚本id>/<通道>`，供浏览器扩展等外部程序推送）。脚本配置项自动注册到独立的 `SCRIPT_SETTINGS`（编号 20000~40000，槽位随配置项数自动扩容）并按 key 持久化为 JSON；brain 开关与任务动作点击后菜单保持在当前页。**脚本缺第三方库时**：脚本菜单该项标为 `[缺依赖]`，点击可在史莱姆内确认后自动调用 pip 按 `pyproject.toml` 的 dependencies 安装（输出实时显示在只读菜单内、不弹命令行窗口，安装时身体边缘有顺时针忙碌波，右键可取消），装完自动重载。**脚本随主程序自启动**：在 `pyproject.toml` 写 `[tool.slimel.script.autostart]`（可只写 `enabled=true`，也可指定 `action/stop_action/delay`），主程序启动后按延迟在动作线程拉起；不想自启就不写，脚本完全不受影响；还可用 `on_autostart/on_autostart_stop` 自定义启停、用 `get_autostart_menu/on_autostart_action` 往自启页加自己的按钮。完整注册细则见 [slime/script/SCRIPT_GUIDE.md](slime/script/SCRIPT_GUIDE.md) 第 12 节。内置示例：`emotion_cycle`/`particle_burst`。业务型脚本独立分发，按 SCRIPT_GUIDE.md 放入 `scripts/` 即可加载。**信任边界**：脚本在主程序进程内直接执行、没有沙箱，默认只加载内置示例脚本；第三方脚本需在「设置 → 脚本」打开「允许第三方脚本」后才会被加载。
 
 - **行为树/AI**：实现 `update(ctx, dt)` 方法，赋值 `w.brain = MyBrain()`。brain 只读状态+写意图字段（`expression`/`poly_sides`/`tentacles`/`desired_vx/vy` 等），不直接改几何。
 - **新状态**：在 `states.py` 加常量+updater+注册，详见 `DEV.md §12.1`。

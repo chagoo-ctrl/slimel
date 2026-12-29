@@ -19,20 +19,43 @@ color（QColor 互转）/ spec（SettingSpec）/ config（SlimeConfig）/
 settings_table（CAT_* 与 SETTINGS 规格表）/ query（三个 get_* 查询）。
 对外公开面 ``from slime.config import SlimeConfig, ...`` 保持不变。
 """
-from .color import qcolor_to_tuple, qcolor_from_tuple
-from .spec import SettingSpec
+
+from .color import qcolor_from_tuple, qcolor_to_tuple
 from .config import SlimeConfig
-from .settings_table import SETTINGS, CAT_RENDER, CAT_PHYSICS, CAT_MEMBRANE, CAT_STATE, CAT_EYE, CAT_PARTICLE, CAT_GLASS, CAT_LENS, CAT_MENU, CAT_COLOR, CAT_SHAPE, CAT_INTERNAL, CAT_BEHAVIOR, CAT_SCRIPT, CAT_FORM
 from .query import (
     get_editable_settings,
     get_setting_by_id,
     get_settings_by_category,
 )
+from .settings_table import (
+    CAT_BEHAVIOR,
+    CAT_COLOR,
+    CAT_EYE,
+    CAT_FORM,
+    CAT_GLASS,
+    CAT_INTERNAL,
+    CAT_LENS,
+    CAT_MEMBRANE,
+    CAT_MENU,
+    CAT_PARTICLE,
+    CAT_PHYSICS,
+    CAT_RENDER,
+    CAT_SCRIPT,
+    CAT_SHAPE,
+    CAT_STATE,
+    SETTINGS,
+)
+from .spec import SettingSpec
 
 __all__ = [
-    "SlimeConfig", "SettingSpec", "SETTINGS",
-    "get_editable_settings", "get_setting_by_id", "get_settings_by_category",
-    "qcolor_to_tuple", "qcolor_from_tuple",
+    "SlimeConfig",
+    "SettingSpec",
+    "SETTINGS",
+    "get_editable_settings",
+    "get_setting_by_id",
+    "get_settings_by_category",
+    "qcolor_to_tuple",
+    "qcolor_from_tuple",
     "CAT_RENDER",
     "CAT_PHYSICS",
     "CAT_MEMBRANE",

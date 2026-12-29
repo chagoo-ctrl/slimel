@@ -12,13 +12,18 @@
 - UITheme↔dict 往返保真（本批不做文件读写）。
 运行：python test_ui_menu_icons.py
 """
+
 import ast
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import (
-    QFont, QFontMetrics, QGuiApplication, QImage, QPainter,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QImage,
+    QPainter,
 )
 
 _APP = QGuiApplication.instance() or QGuiApplication([])
@@ -37,6 +42,8 @@ from slime.ui.menu.icons import (
 from slime.ui.menu.menu_paint import paint_menu_text
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -87,8 +94,7 @@ def test_theme_names_registered():
 
 def test_icons_module_zero_qt():
     here = os.path.dirname(__file__)
-    src = open(os.path.join(here, "slime", "ui", "menu", "icons.py"),
-               "r", encoding="utf-8").read()
+    src = open(os.path.join(here, "slime", "ui", "menu", "icons.py"), "r", encoding="utf-8").read()
     tree = ast.parse(src)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -102,6 +108,7 @@ def test_icons_module_zero_qt():
 def test_default_disabled_on_menu():
     from slime.ui.menu.view import SlimeMenu
     from slime.config import SlimeConfig
+
     menu = SlimeMenu(SlimeConfig())
     check(menu.icon_theme is None, "SlimeMenu 默认不启用图标主题")
     check(isinstance(ICON_THEME, IconTheme), "ICON_THEME 是现成可注入实例")
@@ -117,18 +124,25 @@ def _render(nodes, theme, icon_theme):
     p = QPainter(img)
     try:
         p.translate(180, 140)
-        paint_menu_text(p, nodes=nodes, lattice=lat, S=2.0, font=font, fm=fm,
-                        cascade=menu_item_cascade(theme), open_amount=1.0,
-                        hover_index=-1, icon_theme=icon_theme)
+        paint_menu_text(
+            p,
+            nodes=nodes,
+            lattice=lat,
+            S=2.0,
+            font=font,
+            fm=fm,
+            cascade=menu_item_cascade(theme),
+            open_amount=1.0,
+            hover_index=-1,
+            icon_theme=icon_theme,
+        )
     finally:
         p.end()
     return img
 
 
 def test_theme_switch_draws_glyphs():
-    nodes = [MenuNode.back(),
-             MenuNode.submenu("子菜单", []),
-             MenuNode(MenuKind.ACTION, "演示", class_="demo")]
+    nodes = [MenuNode.back(), MenuNode.submenu("子菜单", []), MenuNode(MenuKind.ACTION, "演示", class_="demo")]
     img_plain = _render(nodes, UITheme(), None)
     img_icons = _render(nodes, UITheme(), ICON_THEME)
     b1 = bytes(img_plain.constBits())
@@ -145,18 +159,15 @@ def test_text_theme_hot_switch():
     nodes = [MenuNode.action("设置"), MenuNode.action("退出")]
     img_a = _render(nodes, UITheme(), None)
     img_b = _render(nodes, UITheme(text_color_normal=(255, 0, 0)), None)
-    check(bytes(img_a.constBits()) != bytes(img_b.constBits()),
-          "热切换文字颜色立即生效")
+    check(bytes(img_a.constBits()) != bytes(img_b.constBits()), "热切换文字颜色立即生效")
 
 
 def test_theme_dict_roundtrip():
-    th = UITheme(font_bold=True, font_size_screen=18,
-                 text_color_hover=(1, 2, 3))
+    th = UITheme(font_bold=True, font_size_screen=18, text_color_hover=(1, 2, 3))
     d = th.to_dict()
     back = UITheme.from_dict(d)
     check(back == th, "UITheme→dict→UITheme 往返保真")
-    check(d["font_size_screen"] == 18 and d["font_bold"] is True,
-          "dict 保留被改字段")
+    check(d["font_size_screen"] == 18 and d["font_bold"] is True, "dict 保留被改字段")
     check(UITheme() != back, "改动确实生效（与默认不同）")
 
 

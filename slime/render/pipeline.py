@@ -6,19 +6,28 @@
 随后由 compositor 做最近邻放大 blit，再由 overlay 叠加屏幕分辨率面板。
 要增/删/换一个身体视觉层，只改本列表与对应层文件，不碰渲染器。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, List
 
-from .layers import (
-    GlowLayer, BackgroundRefractionLayer, BodyLayer, RefractionLayer,
-    GlassEdgeLayer, SpecularLayer, CursorMirrorLayer, RipplesLayer,
-    ParticlesLayer, FaceLayer,
-)
 from .layer import RenderLayer
+from .layers import (
+    BackgroundRefractionLayer,
+    BodyLayer,
+    CursorMirrorLayer,
+    FaceLayer,
+    GlassEdgeLayer,
+    GlowLayer,
+    ParticlesLayer,
+    RefractionLayer,
+    RipplesLayer,
+    SpecularLayer,
+)
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPainter
+
     from slime_ball import SlimeBall
 
 # 顺序唯一来源（实例无状态，模块级共享一份即可）

@@ -10,6 +10,7 @@
 
 写入采用临时文件 + 原子替换；文件损坏先备份 ``.bak`` 再重建，不阻断启动。
 """
+
 from __future__ import annotations
 
 import json
@@ -46,13 +47,11 @@ class AutostartStateStore:
             if not isinstance(raw, dict):
                 raise ValueError("enabled 必须是 JSON 对象")
             self._enabled = {
-                str(sid): flag for sid, flag in raw.items()
-                if isinstance(sid, str) and sid and isinstance(flag, bool)
+                str(sid): flag for sid, flag in raw.items() if isinstance(sid, str) and sid and isinstance(flag, bool)
             }
         except Exception as exc:  # noqa: BLE001 - 损坏文件必须自愈，不能阻断启动
             bak = self.path.with_suffix(".json.bak")
-            logger.error("自启动状态文件损坏（%s），备份到 %s 后重建",
-                         exc, bak.name)
+            logger.error("自启动状态文件损坏（%s），备份到 %s 后重建", exc, bak.name)
             try:
                 self.path.replace(bak)
             except OSError:

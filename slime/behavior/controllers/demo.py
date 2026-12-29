@@ -16,6 +16,7 @@ v0.1.10 演示序列：
   5. 哑铃组合：两圆（圆心距4R）+ 连接长方形（长4R、宽12px）
   6. 外切多边形逐个展示 + 连续变换（本体圆为内接圆）
 """
+
 from __future__ import annotations
 
 import math
@@ -24,8 +25,9 @@ from typing import TYPE_CHECKING, Any, Dict
 from ...states import IDLE
 
 if TYPE_CHECKING:
-    from ...config import SlimeConfig
     from slime_ball import SlimeBall
+
+    from ...config import SlimeConfig
 
 # 演示序列：(步骤类型, 参数, 持续秒数)
 #   hold    : 保持当前状态（短暂停顿）
@@ -41,50 +43,67 @@ if TYPE_CHECKING:
 #
 # 触手梯形几何（v0.1.10）：高=3R，底宽=2R（底部中点在圆心），顶宽=8屏幕像素。
 # 旋转速度：一圈 3 秒。
-_GROW_T = 0.5   # 触手生长时间（秒）
+_GROW_T = 0.5  # 触手生长时间（秒）
 _RETRACT_T = 0.5  # 触手收回时间（秒）
 
 SEQUENCE = [
     # —— 眼睛表情 ——
-    ('expr',     {'expr': 'squeeze'},       0.35),
-    ('hold',     {},                        0.30),
-    ('expr',     {'expr': 'hollow'},        1.00),
-    ('expr',     {'expr': 'normal'},        0.40),
-    ('expr',     {'expr': 'squeeze'},       0.35),
-    ('hold',     {},                        0.15),
-    ('expr',     {'expr': 'hollow'},        0.80),
-    ('expr',     {'expr': 'squeeze'},       0.35),
-    ('hold',     {},                        0.15),
-    ('expr',     {'expr': 'normal'},        0.50),
+    ("expr", {"expr": "squeeze"}, 0.35),
+    ("hold", {}, 0.30),
+    ("expr", {"expr": "hollow"}, 1.00),
+    ("expr", {"expr": "normal"}, 0.40),
+    ("expr", {"expr": "squeeze"}, 0.35),
+    ("hold", {}, 0.15),
+    ("expr", {"expr": "hollow"}, 0.80),
+    ("expr", {"expr": "squeeze"}, 0.35),
+    ("hold", {}, 0.15),
+    ("expr", {"expr": "normal"}, 0.50),
     # —— 单触手：顺时针一圈 → 逆时针一圈（各3秒）——
-    ('tentacle', {'count': 1, 'spin': 'cw_ccw',
-                  'cw_turns': 1.0, 'ccw_turns': 1.0,
-                  'grow_ratio': 0.5/7, 'retract_ratio': 0.5/7}, 7.00),
-    ('hold',     {},                        0.50),
+    (
+        "tentacle",
+        {
+            "count": 1,
+            "spin": "cw_ccw",
+            "cw_turns": 1.0,
+            "ccw_turns": 1.0,
+            "grow_ratio": 0.5 / 7,
+            "retract_ratio": 0.5 / 7,
+        },
+        7.00,
+    ),
+    ("hold", {}, 0.50),
     # —— 双触手：一顺一逆，各一圈（3秒）——
-    ('tentacle', {'count': 2, 'spin': 'pair', 'turns': 1.0,
-                  'grow_ratio': 0.5/4, 'retract_ratio': 0.5/4}, 4.00),
-    ('hold',     {},                        0.50),
+    ("tentacle", {"count": 2, "spin": "pair", "turns": 1.0, "grow_ratio": 0.5 / 4, "retract_ratio": 0.5 / 4}, 4.00),
+    ("hold", {}, 0.50),
     # —— 三触手：相隔120°，顺时针两圈 → 逆时针两圈（各6秒）——
-    ('tentacle', {'count': 3, 'spin': 'cw_ccw',
-                  'cw_turns': 2.0, 'ccw_turns': 2.0,
-                  'grow_ratio': 0.5/13, 'retract_ratio': 0.5/13}, 13.00),
-    ('hold',     {},                        0.50),
+    (
+        "tentacle",
+        {
+            "count": 3,
+            "spin": "cw_ccw",
+            "cw_turns": 2.0,
+            "ccw_turns": 2.0,
+            "grow_ratio": 0.5 / 13,
+            "retract_ratio": 0.5 / 13,
+        },
+        13.00,
+    ),
+    ("hold", {}, 0.50),
     # —— 哑铃组合：两圆（圆心距4R）+ 长方形（长4R、宽12屏幕像素）——
-    ('dumbbell', {},                        4.00),
-    ('hold',     {},                        0.50),
+    ("dumbbell", {}, 4.00),
+    ("hold", {}, 0.50),
     # —— 外切多边形逐个展示（本体圆为内接圆）——
-    ('poly',     {'sides': 3},              2.50),
-    ('poly',     {'sides': 4},              2.50),
-    ('poly',     {'sides': 5},              2.50),
-    ('poly',     {'sides': 6},              2.50),
+    ("poly", {"sides": 3}, 2.50),
+    ("poly", {"sides": 4}, 2.50),
+    ("poly", {"sides": 5}, 2.50),
+    ("poly", {"sides": 6}, 2.50),
     # —— 外切多边形连续变换 ——
-    ('poly_to',  {'sides': 3},              1.50),
-    ('poly_to',  {'sides': 4},              1.50),
-    ('poly_to',  {'sides': 5},              1.50),
-    ('poly_to',  {'sides': 6},              1.50),
-    ('poly_to',  {'sides': 0},              1.00),
-    ('hold',     {},                        0.60),
+    ("poly_to", {"sides": 3}, 1.50),
+    ("poly_to", {"sides": 4}, 1.50),
+    ("poly_to", {"sides": 5}, 1.50),
+    ("poly_to", {"sides": 6}, 1.50),
+    ("poly_to", {"sides": 0}, 1.00),
+    ("hold", {}, 0.60),
 ]
 
 
@@ -137,7 +156,7 @@ class Demo:
         self._reset_velocities(ctx)
         kind, params, dur = SEQUENCE[self._step]
         p = self._t / dur if dur > 0 else 1.0
-        handler = getattr(self, f'_step_{kind}', None)
+        handler = getattr(self, f"_step_{kind}", None)
         if handler:
             handler(ctx, params, p)
         self._t += dt
@@ -155,7 +174,7 @@ class Demo:
 
     @staticmethod
     def _step_expr(ctx: "SlimeBall", params: Dict[str, Any], p: float) -> None:
-        ctx.expression = params.get('expr', 'normal')
+        ctx.expression = params.get("expr", "normal")
 
     @staticmethod
     def _step_tentacle(ctx: "SlimeBall", params: Dict[str, Any], p: float) -> None:
@@ -164,10 +183,10 @@ class Demo:
         梯形几何：高=3R（tip_dist=3R），底宽=2R（base_hw=R, base_r=0），
         顶宽=8屏幕像素（tip_hw=4/S 内部像素半宽）。底部中点在圆心。
         """
-        count = params.get('count', 1)
-        spin = params.get('spin', 'cw_ccw')
-        grow_ratio = params.get('grow_ratio', 0.1)
-        retract_ratio = params.get('retract_ratio', 0.1)
+        count = params.get("count", 1)
+        spin = params.get("spin", "cw_ccw")
+        grow_ratio = params.get("grow_ratio", 0.1)
+        retract_ratio = params.get("retract_ratio", 0.1)
 
         # ---- growth 曲线 + 旋转进度 ----
         if p < grow_ratio:
@@ -181,24 +200,24 @@ class Demo:
             rot_p = (p - grow_ratio) / (1.0 - grow_ratio - retract_ratio)
 
         # ---- 旋转角度偏移 ----
-        if spin == 'pair':
-            pair_turns = params.get('turns', 1.0)
+        if spin == "pair":
+            pair_turns = params.get("turns", 1.0)
             cw_turns = ccw_turns = 0.0
         else:  # cw_ccw
-            cw_turns = params.get('cw_turns', 1.0)
-            ccw_turns = params.get('ccw_turns', 0.0)
+            cw_turns = params.get("cw_turns", 1.0)
+            ccw_turns = params.get("ccw_turns", 0.0)
             pair_turns = 0.0
 
         S = ctx.S
         R = ctx.R
-        tip_hw = 4.0 / S          # 8屏幕像素全宽 → 半宽4屏幕像素 → 4/S内部像素
-        tip_dist = 3.0 * R        # 梯形高=3R
-        base_hw = R               # 底宽=2R → 半宽R
-        base_r = 0.0              # 底部中点在圆心
+        tip_hw = 4.0 / S  # 8屏幕像素全宽 → 半宽4屏幕像素 → 4/S内部像素
+        tip_dist = 3.0 * R  # 梯形高=3R
+        base_hw = R  # 底宽=2R → 半宽R
+        base_r = 0.0  # 底部中点在圆心
 
         tcs = []
         for i in range(count):
-            if spin == 'pair':
+            if spin == "pair":
                 direction = 1.0 if i % 2 == 0 else -1.0
                 angle_off = direction * 2.0 * math.pi * pair_turns * rot_p
             else:
@@ -210,22 +229,22 @@ class Demo:
                         angle_off = 2.0 * math.pi * cw_turns * frac
                     else:
                         ccw_frac = 1.0 - cw_frac
-                        frac = ((rot_p - cw_frac) / ccw_frac
-                                if ccw_frac > 0 else 0.0)
-                        angle_off = (2.0 * math.pi * cw_turns
-                                     - 2.0 * math.pi * ccw_turns * frac)
+                        frac = (rot_p - cw_frac) / ccw_frac if ccw_frac > 0 else 0.0
+                        angle_off = 2.0 * math.pi * cw_turns - 2.0 * math.pi * ccw_turns * frac
                 else:
                     angle_off = 0.0
             # 各触手均匀分布，从正上方(-π/2)开始
             base_angle = -math.pi / 2 + i * (2.0 * math.pi / count) + angle_off
-            tcs.append({
-                'base_angle': base_angle,
-                'tip_dist': tip_dist,
-                'tip_hw': tip_hw,
-                'growth': growth,
-                'base_r': base_r,
-                'base_hw': base_hw,
-            })
+            tcs.append(
+                {
+                    "base_angle": base_angle,
+                    "tip_dist": tip_dist,
+                    "tip_hw": tip_hw,
+                    "growth": growth,
+                    "base_r": base_r,
+                    "base_hw": base_hw,
+                }
+            )
         ctx.tentacles = tcs
 
     @staticmethod
@@ -244,21 +263,20 @@ class Demo:
             g = 1.0
 
         cx, cy, R = ctx.cx, ctx.cy, ctx.R
-        offset = 4.0 * R * g          # 附加圆心距本体圆心=4R（2倍直径）
-        r = R * g                     # 附加圆半径随生长增大
-        rect_cx = cx + offset * 0.5   # 长方形中心在两圆心中点
-        hw = offset * 0.5             # 长方形半长=2R（全长4R）
-        hh = R * 0.5 * g              # 长方形半宽=R/2（全宽R）
+        offset = 4.0 * R * g  # 附加圆心距本体圆心=4R（2倍直径）
+        r = R * g  # 附加圆半径随生长增大
+        rect_cx = cx + offset * 0.5  # 长方形中心在两圆心中点
+        hw = offset * 0.5  # 长方形半长=2R（全长4R）
+        hh = R * 0.5 * g  # 长方形半宽=R/2（全宽R）
 
         ctx.extra_shapes = [
-            {'type': 'circle', 'cx': cx + offset, 'cy': cy, 'r': r},
-            {'type': 'rect', 'cx': rect_cx, 'cy': cy,
-             'hw': hw, 'hh': hh, 'angle': 0.0},
+            {"type": "circle", "cx": cx + offset, "cy": cy, "r": r},
+            {"type": "rect", "cx": rect_cx, "cy": cy, "hw": hw, "hh": hh, "angle": 0.0},
         ]
 
     @staticmethod
     def _step_poly(ctx: "SlimeBall", params: Dict[str, Any], p: float) -> None:
-        sides = params.get('sides', 0)
+        sides = params.get("sides", 0)
         # 前 20% 变入，中 50% 保持，后 30% 变出
         if p < 0.20:
             morph = p / 0.20
@@ -271,7 +289,7 @@ class Demo:
 
     @staticmethod
     def _step_poly_to(ctx: "SlimeBall", params: Dict[str, Any], p: float) -> None:
-        sides = params.get('sides', 0)
+        sides = params.get("sides", 0)
         # 前 25% 变出到圆，25% 处换形状，25%-50% 变入，后 50% 保持
         if p < 0.25:
             morph = 1.0 - p / 0.25

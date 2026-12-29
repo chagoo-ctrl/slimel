@@ -1,16 +1,32 @@
 """哈希、AES-GCM 解密、zip 安全解压。"""
+
 from __future__ import annotations
 
 import hashlib
-import os
 import zipfile
 from pathlib import Path, PurePosixPath
 
 from .manifest import Component
 
 _ALLOWED_SUFFIXES = {
-    ".py", ".json", ".md", ".txt", ".toml", ".png", ".ico", ".dll", ".pyd",
-    ".exe", ".bat", ".ps1", ".sh", ".cfg", ".ini", ".yml", ".yaml", ".gitkeep",
+    ".py",
+    ".json",
+    ".md",
+    ".txt",
+    ".toml",
+    ".png",
+    ".ico",
+    ".dll",
+    ".pyd",
+    ".exe",
+    ".bat",
+    ".ps1",
+    ".sh",
+    ".cfg",
+    ".ini",
+    ".yml",
+    ".yaml",
+    ".gitkeep",
     ".gitignore",
 }
 _MAGIC = b"SLIMEENC1"
@@ -47,15 +63,14 @@ def decrypt_package(src: str | Path, dst: str | Path, password: str) -> None:
     except ImportError as exc:
         raise VerifyError("CRYPTO_MISSING", "缺少 cryptography，无法解密更新包") from exc
     blob = Path(src).read_bytes()
-    if len(blob) < len(_MAGIC) + _SALT_LEN + _NONCE_LEN or blob[:len(_MAGIC)] != _MAGIC:
+    if len(blob) < len(_MAGIC) + _SALT_LEN + _NONCE_LEN or blob[: len(_MAGIC)] != _MAGIC:
         raise VerifyError("DECRYPT_FAILED", "密文格式无效")
     off = len(_MAGIC)
-    salt = blob[off:off + _SALT_LEN]
+    salt = blob[off : off + _SALT_LEN]
     off += _SALT_LEN
-    nonce = blob[off:off + _NONCE_LEN]
+    nonce = blob[off : off + _NONCE_LEN]
     off += _NONCE_LEN
-    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
-                     iterations=_ITERATIONS)
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=_ITERATIONS)
     key = kdf.derive(password.encode("utf-8"))
     try:
         data = AESGCM(key).decrypt(nonce, blob[off:], _MAGIC)
@@ -71,8 +86,9 @@ def verify_component(component: Component, path: str | Path) -> None:
     verify_hash(path, component.sha256, "sha256")
 
 
-def prepare_zip(component: Component, downloaded: str | Path, zip_path: str | Path,
-                password: str | None = None) -> Path:
+def prepare_zip(
+    component: Component, downloaded: str | Path, zip_path: str | Path, password: str | None = None
+) -> Path:
     downloaded = Path(downloaded)
     zip_path = Path(zip_path)
     verify_component(component, downloaded)
@@ -98,8 +114,9 @@ def _safe_name(name: str) -> PurePosixPath:
     return p
 
 
-def safe_extract_zip(zip_path: str | Path, dest: str | Path,
-                     max_files: int = 5000, max_total_size: int = 200 * 1024 * 1024) -> Path:
+def safe_extract_zip(
+    zip_path: str | Path, dest: str | Path, max_files: int = 5000, max_total_size: int = 200 * 1024 * 1024
+) -> Path:
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     total = 0

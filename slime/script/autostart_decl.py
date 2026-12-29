@@ -26,6 +26,7 @@
 持久化，自启动只负责服务类脚本；brain 若确有启动期动作，实现 ``on_autostart``
 即可，语义由作者自己定义。
 """
+
 from __future__ import annotations
 
 import math
@@ -127,8 +128,7 @@ def parse_autostart_decl(
                 warnings.append(f"delay={delay} 为负，按 0 处理")
                 delay = 0.0
             elif delay > MAX_DELAY_SECONDS:
-                warnings.append(
-                    f"delay={delay} 超过 {MAX_DELAY_SECONDS:g} 秒，已钳位")
+                warnings.append(f"delay={delay} 超过 {MAX_DELAY_SECONDS:g} 秒，已钳位")
                 delay = MAX_DELAY_SECONDS
 
     # ---- 启动入口解析（按优先级）----
@@ -153,8 +153,7 @@ def parse_autostart_decl(
 
     error = ""
     if not start_kind:
-        error = ("没有可用的启动入口（实现 on_autostart，或声明 action+on_action，"
-                 "tool 型也可提供 run）")
+        error = "没有可用的启动入口（实现 on_autostart，或声明 action+on_action，tool 型也可提供 run）"
 
     return {
         "enabled": enabled,

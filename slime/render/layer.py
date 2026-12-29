@@ -10,12 +10,14 @@
   也不得反向 import pipeline/compositor；共享件放 ``render/gradient.py`` 等同级工具模块；
 - 层只依赖比它低的层（states/shapes/lens/gfx），依赖方向同 Layer2。
 """
+
 from __future__ import annotations
 
-from typing import Protocol, TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPainter
+
     from slime_ball import SlimeBall
 
 

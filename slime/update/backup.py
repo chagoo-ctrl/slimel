@@ -1,4 +1,5 @@
 """备份/恢复 core 与脚本目录。"""
+
 from __future__ import annotations
 
 import shutil
@@ -47,8 +48,14 @@ class BackupManager:
         if ver.exists():
             shutil.copy2(ver, dest / "slime-version.json")
         idx = self._index()
-        idx["items"].append({"component": "core", "version": version,
-                             "path": str(dest), "created_at": datetime.now(timezone.utc).isoformat()})
+        idx["items"].append(
+            {
+                "component": "core",
+                "version": version,
+                "path": str(dest),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
         self._save_index(idx)
         self._prune("core", self.keep_core)
         return dest
@@ -65,8 +72,14 @@ class BackupManager:
         dest.mkdir(parents=True, exist_ok=False)
         shutil.copytree(src, dest / script_id, symlinks=False)
         idx = self._index()
-        idx["items"].append({"component": script_id, "version": version,
-                             "path": str(dest), "created_at": datetime.now(timezone.utc).isoformat()})
+        idx["items"].append(
+            {
+                "component": script_id,
+                "version": version,
+                "path": str(dest),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
         self._save_index(idx)
         self._prune("script", self.keep_scripts)
         return dest

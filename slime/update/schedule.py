@@ -1,13 +1,13 @@
 """更新日程：v1 只支持每日 M H * * *。"""
+
 from __future__ import annotations
 
 import random
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
 
-from .state import atomic_write_json, now_iso, read_json
+from .state import atomic_write_json, read_json
 
 _CRON_DAILY = "M H * * *"
 
@@ -31,8 +31,16 @@ class Schedule:
     def load(cls, root: str | Path) -> "Schedule":
         data = read_json(cls.path(root), {}) or {}
         obj = cls()
-        for name in ("auto_enabled", "check_cron", "window_start", "window_end",
-                     "last_check", "next_check", "jitter_seconds", "defer_until"):
+        for name in (
+            "auto_enabled",
+            "check_cron",
+            "window_start",
+            "window_end",
+            "last_check",
+            "next_check",
+            "jitter_seconds",
+            "defer_until",
+        ):
             if name in data:
                 setattr(obj, name, data[name])
         if not obj.next_check:
@@ -40,16 +48,19 @@ class Schedule:
         return obj
 
     def save(self, root: str | Path) -> None:
-        atomic_write_json(self.path(root), {
-            "auto_enabled": self.auto_enabled,
-            "check_cron": self.check_cron,
-            "window_start": self.window_start,
-            "window_end": self.window_end,
-            "last_check": self.last_check,
-            "next_check": self.next_check,
-            "jitter_seconds": self.jitter_seconds,
-            "defer_until": self.defer_until,
-        })
+        atomic_write_json(
+            self.path(root),
+            {
+                "auto_enabled": self.auto_enabled,
+                "check_cron": self.check_cron,
+                "window_start": self.window_start,
+                "window_end": self.window_end,
+                "last_check": self.last_check,
+                "next_check": self.next_check,
+                "jitter_seconds": self.jitter_seconds,
+                "defer_until": self.defer_until,
+            },
+        )
 
     def parse_cron(self) -> tuple[int, int]:
         parts = str(self.check_cron).split()

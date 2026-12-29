@@ -5,12 +5,15 @@
 命中行号边界、零 Qt 依赖。
 运行：python test_ui_box.py
 """
+
 import ast
 import os
 
 from slime.ui.box import Rect, RowLattice, panel_half_size
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -22,18 +25,30 @@ def approx(a, b, eps=1e-9):
 
 def test_panel_half_size():
     hw, hh = panel_half_size(
-        item_h=10.0, pad=4.0, eye_dx=6.0, min_hw=20.0,
-        height_item_factor=0.7, height_pad_factor=0.7,
-        row_count=3, max_label_w=20.0)
+        item_h=10.0,
+        pad=4.0,
+        eye_dx=6.0,
+        min_hw=20.0,
+        height_item_factor=0.7,
+        height_pad_factor=0.7,
+        row_count=3,
+        max_label_w=20.0,
+    )
     # max(文字10+4=14, 双眼6+4=10, 最小20) = 20
     check(approx(hw, 20.0), f"半宽取最大项，实际 {hw}")
     # 7 + 3*10*0.5=15 + 4*0.7=2.8 = 24.8
     check(approx(hh, 24.8), f"半高公式，实际 {hh}")
     # 最宽文字主导时取文字项
     hw2, _ = panel_half_size(
-        item_h=10.0, pad=4.0, eye_dx=6.0, min_hw=5.0,
-        height_item_factor=0.7, height_pad_factor=0.7,
-        row_count=1, max_label_w=40.0)
+        item_h=10.0,
+        pad=4.0,
+        eye_dx=6.0,
+        min_hw=5.0,
+        height_item_factor=0.7,
+        height_pad_factor=0.7,
+        row_count=1,
+        max_label_w=40.0,
+    )
     check(approx(hw2, 24.0), f"文字主导半宽，实际 {hw2}")
 
 
@@ -47,9 +62,17 @@ def test_row_rects():
     lat = _lattice()
     check(approx(lat.top_y, -35.0), "首行顶部")
     r0, r1, r2 = lat.row_rects()
-    check((approx(r0.y0, -35) and approx(r0.y1, -25) and approx(r0.x0, -50)
-           and approx(r0.x1, 50) and approx(r0.width, 100) and approx(r0.height, 10)),
-          "第0行矩形")
+    check(
+        (
+            approx(r0.y0, -35)
+            and approx(r0.y1, -25)
+            and approx(r0.x0, -50)
+            and approx(r0.x1, 50)
+            and approx(r0.width, 100)
+            and approx(r0.height, 10)
+        ),
+        "第0行矩形",
+    )
     check(approx(r1.y0, -25) and approx(r2.y0, -15), "行纵向排布")
 
 
@@ -87,10 +110,18 @@ def test_box_lattice_aligns_with_panel_base():
     class _Geo:
         def __init__(self, l, r, t, b):
             self._l, self._r, self._t, self._b = l, r, t, b
-        def left(self): return self._l
-        def right(self): return self._r
-        def top(self): return self._t
-        def bottom(self): return self._b
+
+        def left(self):
+            return self._l
+
+        def right(self):
+            return self._r
+
+        def top(self):
+            return self._t
+
+        def bottom(self):
+            return self._b
 
     class _Layout:
         screen_edge_margin = 1.0
@@ -107,6 +138,7 @@ def test_box_lattice_aligns_with_panel_base():
             self.open_amount = 1.0
             self.closing = False
             self._disp_hw, self._disp_hh = hw, hh
+
         def target_size(self, ctx):
             return self._disp_hw, self._disp_hh, 0.0
 
@@ -115,8 +147,12 @@ def test_box_lattice_aligns_with_panel_base():
             self.S = S
             self._x, self._y, self.cx, self.cy = x, y, cx, cy
             self.screen_geo = geo
-        def x(self): return self._x
-        def y(self): return self._y
+
+        def x(self):
+            return self._x
+
+        def y(self):
+            return self._y
 
     # 情形1：球远离屏幕边缘，无避让偏移
     ctx = _Ctx(2.0, 0.0, 0.0, 100.0, 100.0, _Geo(-10000, 10000, -10000, 10000))
@@ -139,8 +175,7 @@ def test_box_lattice_aligns_with_panel_base():
     check(approx(px, 125.5), f"屏幕避让后形状中心，实际 {px}")
     lat2 = RowLattice(px, py2, hw2, hh2, 10.0, 5.0, 3)
     for rect in lat2.row_rects():
-        check(approx((rect.x0 + rect.x1) * 0.5, 125.5),
-              "避让后行矩形仍以形状中心为锚（而非球心 100）")
+        check(approx((rect.x0 + rect.x1) * 0.5, 125.5), "避让后行矩形仍以形状中心为锚（而非球心 100）")
 
 
 def test_box_is_qt_free():

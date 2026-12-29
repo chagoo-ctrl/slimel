@@ -1,4 +1,5 @@
 """透镜折射开关测试。"""
+
 from __future__ import annotations
 
 from slime import SlimeConfig, get_setting_by_id
@@ -78,8 +79,9 @@ def main() -> int:
     check("回调翻转配置", host.cfg.refract_enabled is (not before))
 
     print("\n===== 透镜折射测试：%d 通过 / %d 失败 =====" % (10 - len(failures), len(failures)))
-    return 1 if failures else 0
+    assert not failures, failures
+    return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def test_test_refract_switch():
+    main()

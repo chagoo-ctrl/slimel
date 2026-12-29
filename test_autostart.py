@@ -13,6 +13,7 @@
     cd slimel
     QT_QPA_PLATFORM=offscreen python test_autostart.py
 """
+
 from __future__ import annotations
 
 import json
@@ -73,9 +74,14 @@ def wait_until(predicate, timeout: float = 2.0) -> bool:
 
 def _parse(raw, script_type="tool", **caps):
     """带全部能力开关默认值的解析调用，单测只覆盖关心的键。"""
-    base = dict(has_on_autostart=False, has_on_autostart_stop=False,
-                has_on_autostart_menu=False, has_on_autostart_action=False,
-                has_on_action=False, has_entry=True)
+    base = dict(
+        has_on_autostart=False,
+        has_on_autostart_stop=False,
+        has_on_autostart_menu=False,
+        has_on_autostart_action=False,
+        has_on_action=False,
+        has_entry=True,
+    )
     base.update(caps)
     return parse_autostart_decl("s", raw, script_type, **base)
 
@@ -96,19 +102,15 @@ def test_decl_parse() -> None:
     d = _parse({}, has_on_autostart=True)
     check("实现 on_autostart → hook 优先", d["start_kind"] == "hook", d)
 
-    d = _parse({"action": "start", "stop_action": "stop"},
-               has_on_action=True, has_entry=False)
-    check("action+on_action → action", d["start_kind"] == "action"
-          and d["stop_kind"] == "action", d)
+    d = _parse({"action": "start", "stop_action": "stop"}, has_on_action=True, has_entry=False)
+    check("action+on_action → action", d["start_kind"] == "action" and d["stop_kind"] == "action", d)
 
     d = _parse({"action": "start"}, has_on_action=False)
     check("声明 action 但无 on_action → 回退 entry", d["start_kind"] == "entry")
-    check("回退时留下告警", any("on_action" in w for w in d["warnings"]),
-          d["warnings"])
+    check("回退时留下告警", any("on_action" in w for w in d["warnings"]), d["warnings"])
 
     d = _parse({}, script_type="brain", has_entry=True)
-    check("brain 无 on_autostart → 无入口", d["start_kind"] == ""
-          and "on_autostart" in d["error"], d)
+    check("brain 无 on_autostart → 无入口", d["start_kind"] == "" and "on_autostart" in d["error"], d)
 
     d = _parse({"enabled": "yes", "delay": "soon", "unknown": 1})
     check("enabled 非布尔按 false", d["enabled"] is False)
@@ -118,8 +120,7 @@ def test_decl_parse() -> None:
     d = _parse({"delay": -3})
     check("负 delay 钳到 0", d["delay"] == 0.0)
     d = _parse({"delay": 1e9})
-    check("超大 delay 钳到 60 秒", d["delay"] == 60.0
-          and any("钳位" in w for w in d["warnings"]), d)
+    check("超大 delay 钳到 60 秒", d["delay"] == 60.0 and any("钳位" in w for w in d["warnings"]), d)
 
     d = _parse({"delay": True})
     check("布尔 delay 视为非法", d["delay"] is None)
@@ -149,8 +150,7 @@ def test_state_store() -> None:
     store.save()
     check("状态文件已生成", path.exists())
     data = json.loads(path.read_text(encoding="utf-8"))
-    check("文件含 version/enabled", data.get("version") == 1
-          and data["enabled"]["a"] is True)
+    check("文件含 version/enabled", data.get("version") == 1 and data["enabled"]["a"] is True)
 
     reloaded = AutostartStateStore(path)
     check("重新加载保留 a=True", reloaded.is_enabled("a") is True)
@@ -175,7 +175,10 @@ def test_manager_integration() -> None:
     gate = threading.Event()
     gate.set()
 
-    make_script(scripts, "svc", """
+    make_script(
+        scripts,
+        "svc",
+        """
         [project]
         name = "svc"
         version = "1.0"
@@ -188,7 +191,8 @@ def test_manager_integration() -> None:
         action = "start"
         stop_action = "stop"
         delay = 0.05
-        """, """
+        """,
+        """
         EVENTS = []
         GATE = None
         def get_menu(ctx):
@@ -201,9 +205,13 @@ def test_manager_integration() -> None:
             return [{"id": "status", "label": "查看状态"}]
         def on_autostart_action(ctx, aid):
             EVENTS.append("auto:" + aid)
-        """)
+        """,
+    )
 
-    make_script(scripts, "hook", """
+    make_script(
+        scripts,
+        "hook",
+        """
         [project]
         name = "hook"
         version = "1.0"
@@ -212,14 +220,19 @@ def test_manager_integration() -> None:
         name = "钩子"
         type = "tool"
         [tool.slimel.script.autostart]
-        """, """
+        """,
+        """
         EVENTS = []
         def run(ctx): EVENTS.append("run")
         def on_autostart(ctx): EVENTS.append("hook")
         def on_autostart_stop(ctx): EVENTS.append("stop")
-        """)
+        """,
+    )
 
-    make_script(scripts, "entry", """
+    make_script(
+        scripts,
+        "entry",
+        """
         [project]
         name = "entry"
         version = "1.0"
@@ -229,12 +242,17 @@ def test_manager_integration() -> None:
         type = "tool"
         [tool.slimel.script.autostart]
         enabled = true
-        """, """
+        """,
+        """
         EVENTS = []
         def run(ctx): EVENTS.append("entry")
-        """)
+        """,
+    )
 
-    make_script(scripts, "brain", """
+    make_script(
+        scripts,
+        "brain",
+        """
         [project]
         name = "brain"
         version = "1.0"
@@ -243,11 +261,16 @@ def test_manager_integration() -> None:
         name = "大脑"
         type = "brain"
         [tool.slimel.script.autostart]
-        """, """
+        """,
+        """
         def update(ctx, dt): pass
-        """)
+        """,
+    )
 
-    make_script(scripts, "badimport", """
+    make_script(
+        scripts,
+        "badimport",
+        """
         [project]
         name = "badimport"
         version = "1.0"
@@ -257,7 +280,9 @@ def test_manager_integration() -> None:
         type = "tool"
         [tool.slimel.script.autostart]
         enabled = true
-        """, "raise RuntimeError('boom')\n")
+        """,
+        "raise RuntimeError('boom')\n",
+    )
 
     mgr = ScriptManager(SlimeConfig(), scripts, cfg)
     try:
@@ -265,85 +290,68 @@ def test_manager_integration() -> None:
         check("五个脚本都被扫描", len(ids) == 5, ids)
         items = {i["script_id"]: i for i in mgr.get_autostart_items()}
         check("五个声明都进入自启表", set(items) == set(ids), set(items))
-        check("svc 解析为 action", items["svc"]["start_kind"] == "action"
-              and items["svc"]["stop_kind"] == "action", items["svc"])
+        check(
+            "svc 解析为 action",
+            items["svc"]["start_kind"] == "action" and items["svc"]["stop_kind"] == "action",
+            items["svc"],
+        )
         check("hook 解析为 hook", items["hook"]["start_kind"] == "hook", items["hook"])
-        check("entry 解析为 entry", items["entry"]["start_kind"] == "entry",
-              items["entry"])
+        check("entry 解析为 entry", items["entry"]["start_kind"] == "entry", items["entry"])
         check("entry 出厂默认勾选", items["entry"]["default_enabled"] is True)
         check("brain 标记自启异常", items["brain"]["error"] != "", items["brain"])
-        check("badimport 条目保留且 broken", items["badimport"]["broken"] is True,
-              items["badimport"])
+        check("badimport 条目保留且 broken", items["badimport"]["broken"] is True, items["badimport"])
 
         check("启动 svc 提交成功", mgr.invoke_autostart("svc", None, "start"))
         svc = mgr.get_script("svc")
-        check("on_action 收到 start", wait_until(lambda: "start" in svc.module.EVENTS),
-              svc.module.EVENTS)
+        check("on_action 收到 start", wait_until(lambda: "start" in svc.module.EVENTS), svc.module.EVENTS)
 
         done_events = []
-        check("自启动支持完成回调",
-              mgr.invoke_autostart("svc", None, "start",
-                                   on_done=done_events.append))
-        check("完成回调收到成功", wait_until(lambda: done_events == [True]),
-              done_events)
+        check("自启动支持完成回调", mgr.invoke_autostart("svc", None, "start", on_done=done_events.append))
+        check("完成回调收到成功", wait_until(lambda: done_events == [True]), done_events)
 
         gate.clear()
         svc.module.GATE = gate
         mgr.invoke_autostart("svc", None, "start")
         time.sleep(0.1)
         check("启动中再次触发被拒", mgr.invoke_autostart("svc", None, "start") is False)
-        check("任务页同一动作也被自启占用",
-              mgr.invoke_action("svc", "start", None) is False)
+        check("任务页同一动作也被自启占用", mgr.invoke_action("svc", "start", None) is False)
         running_item = {i["script_id"]: i for i in mgr.get_autostart_items()}["svc"]
-        check("运行阶段标记为 start", running_item.get("running_phase") == "start",
-              running_item)
-        check("任务页停止可提交（等待生命周期锁）",
-              mgr.invoke_action("svc", "stop", None) is True)
+        check("运行阶段标记为 start", running_item.get("running_phase") == "start", running_item)
+        check("任务页停止可提交（等待生命周期锁）", mgr.invoke_action("svc", "stop", None) is True)
         time.sleep(0.1)
-        check("启动未结束时停止不执行", "stop" not in svc.module.EVENTS,
-              svc.module.EVENTS)
+        check("启动未结束时停止不执行", "stop" not in svc.module.EVENTS, svc.module.EVENTS)
         gate.set()
-        check("启动结束后停止执行",
-              wait_until(lambda: "stop" in svc.module.EVENTS), svc.module.EVENTS)
-        check("动作结束运行集合清空", wait_until(lambda: not svc.running_actions),
-              svc.running_actions)
+        check("启动结束后停止执行", wait_until(lambda: "stop" in svc.module.EVENTS), svc.module.EVENTS)
+        check("动作结束运行集合清空", wait_until(lambda: not svc.running_actions), svc.running_actions)
 
         gate.clear()
         check("停止 svc 提交成功", mgr.invoke_autostart("svc", None, "stop"))
         time.sleep(0.1)
         stop_item = {i["script_id"]: i for i in mgr.get_autostart_items()}["svc"]
-        check("运行阶段标记为 stop", stop_item.get("running_phase") == "stop",
-              stop_item)
+        check("运行阶段标记为 stop", stop_item.get("running_phase") == "stop", stop_item)
         gate.set()
-        check("on_action 收到 stop", wait_until(lambda: "stop" in svc.module.EVENTS),
-              svc.module.EVENTS)
+        check("on_action 收到 stop", wait_until(lambda: "stop" in svc.module.EVENTS), svc.module.EVENTS)
 
         check("hook 启动", mgr.invoke_autostart("hook", None, "start"))
         hook = mgr.get_script("hook")
         check("on_autostart 被调用", wait_until(lambda: "hook" in hook.module.EVENTS))
         check("hook 同步停止", mgr.run_autostart_blocking("hook", None, "stop"))
-        check("on_autostart_stop 被调用", hook.module.EVENTS.count("stop") == 1,
-              hook.module.EVENTS)
+        check("on_autostart_stop 被调用", hook.module.EVENTS.count("stop") == 1, hook.module.EVENTS)
 
         check("entry 启动", mgr.invoke_autostart("entry", None, "start"))
         entry = mgr.get_script("entry")
         check("run 被调用", wait_until(lambda: "entry" in entry.module.EVENTS))
 
         acts = mgr.get_autostart_menu("svc", None)
-        check("自定义自启菜单返回 status",
-              [a["id"] for a in acts] == ["status"], acts)
+        check("自定义自启菜单返回 status", [a["id"] for a in acts] == ["status"], acts)
         check("有 on_autostart_action 时动作可用", acts[0]["enabled"] is True)
         check("自定义动作提交", mgr.invoke_autostart_action("svc", "status", None))
-        check("on_autostart_action 被调用",
-              wait_until(lambda: "auto:status" in svc.module.EVENTS),
-              svc.module.EVENTS)
+        check("on_autostart_action 被调用", wait_until(lambda: "auto:status" in svc.module.EVENTS), svc.module.EVENTS)
 
         # 刷新/卸载前自动停止，避免旧监听占端口
         before_stop = hook.module.EVENTS.count("stop")
         mgr.unload_script("hook", reclaim_id=False, ctx=object())
-        check("卸载前调用一次停止钩子",
-              hook.module.EVENTS.count("stop") == before_stop + 1,
-              hook.module.EVENTS)
+        check("卸载前调用一次停止钩子", hook.module.EVENTS.count("stop") == before_stop + 1, hook.module.EVENTS)
     finally:
         mgr.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
@@ -360,18 +368,44 @@ class FakeMgr:
         self.defer_done = False
         self.pending_done: list = []
         self.items = [
-            {"script_id": "svc", "name": "服务", "type": "tool", "broken": False,
-             "tripped": False, "enabled": True, "error": "", "default_enabled": False,
-             "delay": 0.05, "start_kind": "action", "stop_kind": "action",
-             "action": "start", "stop_action": "stop",
-             "has_menu": True, "has_action": True, "running": False,
-             "running_phase": ""},
-            {"script_id": "dead", "name": "坏脚本", "type": "tool", "broken": True,
-             "tripped": False, "enabled": False, "error": "导入失败",
-             "default_enabled": True, "delay": None, "start_kind": "",
-             "stop_kind": "", "action": "", "stop_action": "",
-             "has_menu": False, "has_action": False, "running": False,
-             "running_phase": ""},
+            {
+                "script_id": "svc",
+                "name": "服务",
+                "type": "tool",
+                "broken": False,
+                "tripped": False,
+                "enabled": True,
+                "error": "",
+                "default_enabled": False,
+                "delay": 0.05,
+                "start_kind": "action",
+                "stop_kind": "action",
+                "action": "start",
+                "stop_action": "stop",
+                "has_menu": True,
+                "has_action": True,
+                "running": False,
+                "running_phase": "",
+            },
+            {
+                "script_id": "dead",
+                "name": "坏脚本",
+                "type": "tool",
+                "broken": True,
+                "tripped": False,
+                "enabled": False,
+                "error": "导入失败",
+                "default_enabled": True,
+                "delay": None,
+                "start_kind": "",
+                "stop_kind": "",
+                "action": "",
+                "stop_action": "",
+                "has_menu": False,
+                "has_action": False,
+                "running": False,
+                "running_phase": "",
+            },
         ]
 
     def get_autostart_items(self):
@@ -447,13 +481,16 @@ def test_host() -> None:
     host = AutostartHost(cfg, tmp)
 
     labels = _labels(host, ctx)
-    check("菜单含本体/脚本分段/勾选/本次启动/异常/刷新",
-          any(x.startswith("— Slime 本体（系统级）") for x in labels)
-          and any(x.startswith("— 脚本（随 Slime 启动）") for x in labels)
-          and any(x.startswith("○ 自动启动：服务") for x in labels)
-          and any(x.startswith("▶ 本次启动：服务") for x in labels)
-          and any(x.startswith("[异常] 坏脚本") for x in labels)
-          and any("刷新自启动列表" in x for x in labels), labels)
+    check(
+        "菜单含本体/脚本分段/勾选/本次启动/异常/刷新",
+        any(x.startswith("— Slime 本体（系统级）") for x in labels)
+        and any(x.startswith("— 脚本（随 Slime 启动）") for x in labels)
+        and any(x.startswith("○ 自动启动：服务") for x in labels)
+        and any(x.startswith("▶ 本次启动：服务") for x in labels)
+        and any(x.startswith("[异常] 坏脚本") for x in labels)
+        and any("刷新自启动列表" in x for x in labels),
+        labels,
+    )
 
     label, callback = _find(host, ctx, "○ 自动启动：服务")
     check("勾选行可点击", callable(callback), label)
@@ -461,10 +498,12 @@ def test_host() -> None:
     check("开启后调用 start", ("svc", "start") in mgr.calls, mgr.calls)
     check("开启后持久化为 true", host.is_enabled(ctx, "svc") is True)
     check("开启后标记本次已启动", host.is_started("svc") is True)
-    check("开启后菜单变 ✓/■",
-          any(x.startswith("✓ 自动启动：服务") for x in _labels(host, ctx))
-          and any(x.startswith("■ 停止：服务") for x in _labels(host, ctx)),
-          _labels(host, ctx))
+    check(
+        "开启后菜单变 ✓/■",
+        any(x.startswith("✓ 自动启动：服务") for x in _labels(host, ctx))
+        and any(x.startswith("■ 停止：服务") for x in _labels(host, ctx)),
+        _labels(host, ctx),
+    )
 
     label, callback = _find(host, ctx, "■ 停止：服务")
     check("停止回调保持菜单打开", callback() is True)
@@ -477,14 +516,12 @@ def test_host() -> None:
     check("关闭自动启动后持久化为 false", host.is_enabled(ctx, "svc") is False)
     label, callback = _find(host, ctx, "▶ 本次启动：服务")
     callback()
-    check("本次启动只拉起不持久化",
-          host.is_started("svc") is True and host.is_enabled(ctx, "svc") is False)
+    check("本次启动只拉起不持久化", host.is_started("svc") is True and host.is_enabled(ctx, "svc") is False)
     host.stop(ctx, "svc")
 
     # 自定义菜单子页
     label, payload = _find(host, ctx, "▤ 服务")
-    check("自定义菜单是子菜单", isinstance(payload, tuple)
-          and payload[0] == "submenu", payload)
+    check("自定义菜单是子菜单", isinstance(payload, tuple) and payload[0] == "submenu", payload)
     check("子页含脚本动作", [x[0] for x in payload[1]] == ["状态"], payload)
 
     # 启动仍在进行时点停止：不误清本次标记，等启动结束后可再停
@@ -506,7 +543,6 @@ def test_host() -> None:
 
     # 退出：只停本次拉起的，坏了/没拉起的不碰
     host.start_once(ctx, "svc")
-    before = len(mgr.calls)
     host.shutdown(ctx)
     check("退出时同步停止", ("svc", "blocking-stop") in mgr.calls)
     check("退出后清掉本次标记", host.is_started("svc") is False)
@@ -534,6 +570,7 @@ def test_schedule_and_settings_menu() -> None:
 
     host.schedule_startup(ctx)
     from PySide6.QtCore import QEventLoop, QTimer
+
     loop = QEventLoop()
     QTimer.singleShot(250, loop.quit)
     loop.exec()
@@ -560,11 +597,12 @@ def test_schedule_and_settings_menu() -> None:
 
     settings = build_settings_submenu(FakeHost())
     entry = next((p for label, p in settings if label == "开机自启动"), None)
-    check("设置页含「开机自启动」子菜单",
-          isinstance(entry, tuple) and entry[0] == "submenu", entry)
-    check("子页复用自启菜单条目",
-          any(label.startswith("✓ 自动启动：服务") for label, _ in entry[1]),
-          entry[1] if entry else None)
+    check("设置页含「开机自启动」子菜单", isinstance(entry, tuple) and entry[0] == "submenu", entry)
+    check(
+        "子页复用自启菜单条目",
+        any(label.startswith("✓ 自动启动：服务") for label, _ in entry[1]),
+        entry[1] if entry else None,
+    )
 
     host.shutdown(ctx)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -572,6 +610,7 @@ def test_schedule_and_settings_menu() -> None:
 
 def _pump(ms: int) -> None:
     from PySide6.QtCore import QEventLoop, QTimer
+
     loop = QEventLoop()
     QTimer.singleShot(ms, loop.quit)
     loop.exec()
@@ -618,8 +657,7 @@ def test_timer_lifecycle() -> None:
         no_overflow = False
         print("     超大 delay 异常：", exc)
     check("超大 delay 不抛异常", no_overflow)
-    check("超大 delay 被钳到 60 秒",
-          host3._delay_seconds(mgr3.items[0]) == 60.0)
+    check("超大 delay 被钳到 60 秒", host3._delay_seconds(mgr3.items[0]) == 60.0)
     host3.shutdown(ctx3)
 
     # start 未完成时 stop 不能提前清标记；完成回调才清
@@ -635,8 +673,7 @@ def test_timer_lifecycle() -> None:
     mgr4.items[0]["running"] = True
     mgr4.items[0]["running_phase"] = "stop"
     labels = _labels(host4, ctx4)
-    check("停止运行中显示「正在停止」",
-          any(x.startswith("⏳ 正在停止：服务") for x in labels), labels)
+    check("停止运行中显示「正在停止」", any(x.startswith("⏳ 正在停止：服务") for x in labels), labels)
     phase, callback = mgr4.pending_done.pop(0)
     callback(True)
     check("停止完成回调清掉标记", host4.is_started("svc") is False)
@@ -650,12 +687,10 @@ def test_timer_lifecycle() -> None:
     mgr7.defer_done = True
     host7.start_once(ctx7, "svc")
     host7.stop(ctx7, "svc")
-    check("启动中停止只排队不并发",
-          mgr7.calls == [("svc", "start")], mgr7.calls)
+    check("启动中停止只排队不并发", mgr7.calls == [("svc", "start")], mgr7.calls)
     start_cb = mgr7.pending_done.pop(0)[1]
     start_cb(True)
-    check("启动完成后自动提交停止",
-          ("svc", "stop") in mgr7.calls, mgr7.calls)
+    check("启动完成后自动提交停止", ("svc", "stop") in mgr7.calls, mgr7.calls)
     stop_cb = mgr7.pending_done.pop(0)[1]
     stop_cb(True)
     check("排队停止完成后清标记", host7.is_started("svc") is False)
@@ -677,8 +712,7 @@ def test_timer_lifecycle() -> None:
     ctx5 = FakeCtx(mgr5, loader)
     host5 = AutostartHost(cfg, tmp)
     host5.refresh(ctx5)
-    check("刷新自启动列表会重扫脚本", loader.reload_calls == 1,
-          loader.reload_calls)
+    check("刷新自启动列表会重扫脚本", loader.reload_calls == 1, loader.reload_calls)
     host5.shutdown(ctx5)
 
     # 只有启动、没有停止入口的脚本，重载后不自动排队

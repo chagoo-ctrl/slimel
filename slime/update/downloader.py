@@ -1,4 +1,5 @@
 """HTTPS 下载：.part、大小上限、重试、边下边算 sha256。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -7,7 +8,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 
 class DownloadError(RuntimeError):
@@ -29,14 +30,24 @@ def with_token(url: str, token: str | None) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
 
 
-def _open(url: str, timeout: float):
-    req = urllib.request.Request(url, headers={"User-Agent": "Slimel-Updater/0.1.33"})
+_DEFAULT_UA = "Slimel-Updater/0.0.0"
+
+
+def _open(url: str, timeout: float, ua: str = _DEFAULT_UA):
+    req = urllib.request.Request(url, headers={"User-Agent": ua})
     return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310 - URL 已由清单白名单校验
 
 
-def download_file(url: str, dest: str | Path, *, max_bytes: int,
-                  timeout: float = 15.0, retries: int = 3,
-                  token: str | None = None) -> tuple[str, int]:
+def download_file(
+    url: str,
+    dest: str | Path,
+    *,
+    max_bytes: int,
+    timeout: float = 15.0,
+    retries: int = 3,
+    token: str | None = None,
+    ua: str = _DEFAULT_UA,
+) -> tuple[str, int]:
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     target = with_token(url, token)
@@ -48,7 +59,7 @@ def download_file(url: str, dest: str | Path, *, max_bytes: int,
         try:
             if part.exists():
                 part.unlink()
-            with _open(target, timeout) as resp, open(part, "wb") as out:
+            with _open(target, timeout, ua) as resp, open(part, "wb") as out:
                 length = resp.headers.get("Content-Length")
                 if length and int(length) > max_bytes:
                     raise DownloadError("TOO_LARGE", f"文件超过上限：{length} > {max_bytes}")
@@ -78,5 +89,5 @@ def download_file(url: str, dest: str | Path, *, max_bytes: int,
             except OSError:
                 pass
             if attempt + 1 < retries:
-                time.sleep(2 ** attempt)
+                time.sleep(2**attempt)
     raise DownloadError("NETWORK", f"下载失败：{last_exc}")

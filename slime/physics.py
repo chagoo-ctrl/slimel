@@ -12,6 +12,7 @@ smooth_path``（shapes.boolean / behavior.body.path 已改指）。
 - lerp 系数 t 按帧调参时，运行时用 t * dt_scale（clamp 到 1）。
 dt_scale = 1（60fps）时所有公式退化为原始按帧形式，手感不变。
 """
+
 import math
 from typing import Tuple
 
@@ -36,8 +37,7 @@ def lerp_angle(a: float, b: float, t: float, dt_scale: float = 1.0) -> float:
     return a + angle_diff(b, a) * min(1.0, t * dt_scale)
 
 
-def spring(cur: float, vel: float, target: float, k: float, d: float,
-           dt_scale: float = 1.0) -> Tuple[float, float]:
+def spring(cur: float, vel: float, target: float, k: float, d: float, dt_scale: float = 1.0) -> Tuple[float, float]:
     """临界/欠阻尼弹簧（半隐式欧拉），按 dt_scale 缩放到基准帧率。
     基准形式（dt_scale=1）：vel += (target-cur)*k - vel*d; cur += vel。
     dt_scale > 1 时拆成 ceil(dt_scale) 个等长子步，每步 s=dt_scale/n ≤ 1，

@@ -13,18 +13,22 @@ offscreen 平台下 start() 会在 affinity 分支之前直接返回，覆盖不
 
 运行：python test_capture.py
 """
+
 import os
 import sys
-from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
+
+import pytest
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QRect
 from PySide6.QtGui import QGuiApplication
 
-app = QApplication([])
+_APP = QApplication.instance() or QApplication([])
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# TEST-2：affinity 抓屏为 Windows 特性，非 win32 平台跳过而非失败
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="affinity 为 Windows 特性")
 
 from slime import SlimeConfig
 from slime.vision.capture import ScreenCapture
@@ -33,9 +37,7 @@ errors = []
 
 
 def check(name, cond):
-    print(f"  {'OK' if cond else 'FAIL'}  {name}")
-    if not cond:
-        errors.append(name)
+    assert cond, name
 
 
 class FakeWindow:
@@ -60,7 +62,7 @@ def _make(mode="affinity", **cfgkw):
     cfg = SlimeConfig(**cfgkw)
     win = FakeWindow(cfg)
     cap = ScreenCapture(win, interval_ms=100, mode=mode)
-    cap._grab = MagicMock()          # 屏蔽真实抓帧（含 start 内的立即首帧）
+    cap._grab = MagicMock()  # 屏蔽真实抓帧（含 start 内的立即首帧）
     return cfg, win, cap
 
 
@@ -84,8 +86,7 @@ def test_affinity_fail_safe_off():
 
 # 2. affinity 失败 + fallback=opacity -> 旧路径
 def test_affinity_fail_fallback_opacity():
-    cfg, win, cap = _make(mode="affinity",
-                          capture_fallback_on_unsupported="opacity")
+    cfg, win, cap = _make(mode="affinity", capture_fallback_on_unsupported="opacity")
     cap._set_affinity = MagicMock(return_value=False)
     with _windows_platform():
         cap.start()
@@ -110,7 +111,7 @@ def test_affinity_success():
 # 4a. 显式 off
 def test_explicit_off():
     cfg, win, cap = _make(mode="off")
-    cap.start()   # 不依赖平台伪装
+    cap.start()  # 不依赖平台伪装
     check("显式 off 模式", cap.effective_mode == "off")
     check("timer 未启动", not cap._timer.isActive())
     check("未抓帧", cap._grab.call_count == 0)
@@ -157,7 +158,7 @@ def test_ensure_affinity_recovered():
     cap._affinity_ok = True
     cap._mode = "affinity"
     cap._set_affinity = MagicMock(return_value=True)
-    cap._read_affinity = MagicMock(return_value=0)   # 读回 NONE，模拟丢失
+    cap._read_affinity = MagicMock(return_value=0)  # 读回 NONE，模拟丢失
     cap._ensure_affinity()
     check("丢失后重新应用", cap._set_affinity.call_count == 1)
     check("恢复后仍 affinity", cap.effective_mode == "affinity")
@@ -180,6 +181,7 @@ def test_ensure_affinity_unrecoverable():
 # 7. config 非法 fallback 归一化
 def test_config_fallback_normalization():
     import warnings
+
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cfg = SlimeConfig(capture_fallback_on_unsupported="bogus")

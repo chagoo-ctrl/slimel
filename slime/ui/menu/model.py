@@ -11,11 +11,12 @@
 :meth:`MenuNode.from_legacy` 负责把旧元组转换成节点；模型对外方法继续接受旧元组列表。
 Layer0：只依赖标准库，不 import Qt、不 import 任何 slime 模块。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Any, Callable, List, Optional, Tuple, Union
+from typing import Any, Callable, List, Optional, Tuple
 
 # 返回项的统一文案（历史字面量 "← 返回" 收编为命名常量）
 BACK_LABEL = "← 返回"
@@ -29,9 +30,9 @@ LeafCallback = Callable[[], Any]
 class MenuKind(Enum):
     """菜单项种类（取代魔法字符串 'submenu'/'back'）。"""
 
-    ACTION = auto()     # 叶子动作（callback 为 None 表示禁用项，点击无反应）
-    SUBMENU = auto()    # 子菜单入口（children 为下一层节点）
-    BACK = auto()       # 返回上一页
+    ACTION = auto()  # 叶子动作（callback 为 None 表示禁用项，点击无反应）
+    SUBMENU = auto()  # 子菜单入口（children 为下一层节点）
+    BACK = auto()  # 返回上一页
 
 
 @dataclass
@@ -72,8 +73,9 @@ class MenuNode:
         if isinstance(payload, tuple) and payload:
             tag = payload[0]
             if tag == "submenu":
-                children = [MenuNode.from_legacy(child_label, child_payload)
-                            for child_label, child_payload in payload[1]]
+                children = [
+                    MenuNode.from_legacy(child_label, child_payload) for child_label, child_payload in payload[1]
+                ]
                 return MenuNode.submenu(label, children)
             if tag == "back":
                 return MenuNode.back(label)
@@ -91,16 +93,15 @@ class MenuModel:
     def __init__(self) -> None:
         self.root: List[MenuNode] = []
         self.stack: List[Page] = []
-        self.hover_index: int = -1       # -1=无悬停（历史哨兵）
-        self.busy: bool = False          # 忙碌只读：禁悬停、吞点击
+        self.hover_index: int = -1  # -1=无悬停（历史哨兵）
+        self.busy: bool = False  # 忙碌只读：禁悬停、吞点击
 
     # ---------- 根条目构建（接受旧元组，签名冻结）----------
     def add_item(self, label: str, callback: Optional[LeafCallback]) -> None:
         self.root.append(MenuNode.action(label, callback))
 
     def add_submenu(self, label: str, sub_items: List[LegacyItem]) -> None:
-        children = [MenuNode.from_legacy(child_label, child_payload)
-                    for child_label, child_payload in sub_items]
+        children = [MenuNode.from_legacy(child_label, child_payload) for child_label, child_payload in sub_items]
         self.root.append(MenuNode.submenu(label, children))
 
     def clear(self) -> None:
@@ -119,8 +120,8 @@ class MenuModel:
         current_level = self.root
         for title in path:
             match = next(
-                (node for node in current_level
-                 if node.kind is MenuKind.SUBMENU and node.label == title), None)
+                (node for node in current_level if node.kind is MenuKind.SUBMENU and node.label == title), None
+            )
             if match is None:
                 break
             page = list(match.children or []) + [MenuNode.back()]

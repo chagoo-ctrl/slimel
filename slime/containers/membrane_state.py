@@ -6,6 +6,7 @@ _first、上一帧内部位置 prev_im、涟漪列表 ripples。SlimeBall 持有
 ``ctx.px`` 等名字经类级 property 兼容，外部（interaction/eye/shapes/renderer/
 states.reset_kinematics）零改动。Layer0 纯数据。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

@@ -1,14 +1,16 @@
 """纯几何工具：切线、圆角、多边形、水滴几何、射线求交。
 所有函数无副作用，不依赖 ctx，可独立单测。
 """
+
 from __future__ import annotations
 
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
-from PySide6.QtGui import QPainterPath
 
 
-def _outer_tangent(B: Tuple[float, float], R: float, P: Tuple[float, float], Q: Tuple[float, float]) -> Optional[Tuple[float, float]]:
+def _outer_tangent(
+    B: Tuple[float, float], R: float, P: Tuple[float, float], Q: Tuple[float, float]
+) -> Optional[Tuple[float, float]]:
     """从点 P 对圆 (B,R) 作两条切线，返回离 Q 较远的外切点 (x,y)。
     P 在圆内时返回 None。切线角 alpha=acos(R/d)（不是 asin）。"""
     dx, dy = P[0] - B[0], P[1] - B[1]
@@ -26,7 +28,9 @@ def _outer_tangent(B: Tuple[float, float], R: float, P: Tuple[float, float], Q: 
     return T1 if d1 > d2 else T2
 
 
-def _corner_blend_points(V: Tuple[float, float], e_prev: Tuple[float, float], e_next: Tuple[float, float], s: float, n: float, seg: int) -> List[Tuple[float, float]]:
+def _corner_blend_points(
+    V: Tuple[float, float], e_prev: Tuple[float, float], e_next: Tuple[float, float], s: float, n: float, seg: int
+) -> List[Tuple[float, float]]:
     """斜坐标超椭圆圆角（DEV.md §17.4.1）。
     顶点 V，e_prev/e_next 为从 V 分别指向前后相邻顶点的单位向量（夹角任意）。
     圆角曲线方程 (s-u)^n+(s-v)^n=s^n（P=V+u*e_prev+v*e_next），中心在
@@ -38,15 +42,16 @@ def _corner_blend_points(V: Tuple[float, float], e_prev: Tuple[float, float], e_
         return [(V[0], V[1]), (V[0], V[1])]
     pts = []
     for k in range(seg + 1):
-        t = 1.0 - k / seg          # 1 → 0：e_prev 端 → e_next 端
+        t = 1.0 - k / seg  # 1 → 0：e_prev 端 → e_next 端
         u = s * t
         v = s * (1.0 - (1.0 - (1.0 - t) ** n) ** (1.0 / n))
-        pts.append((V[0] + u * e_prev[0] + v * e_next[0],
-                    V[1] + u * e_prev[1] + v * e_next[1]))
+        pts.append((V[0] + u * e_prev[0] + v * e_next[0], V[1] + u * e_prev[1] + v * e_next[1]))
     return pts
 
 
-def smooth_polygon(vertices: List[Tuple[float,float]], sizes: Sequence[float], n: float, seg: int) -> List[Tuple[float,float]]:
+def smooth_polygon(
+    vertices: List[Tuple[float, float]], sizes: Sequence[float], n: float, seg: int
+) -> List[Tuple[float, float]]:
     """凸多边形超椭圆平滑（DEV.md §17.4.2）。
     vertices: 有序顶点列表（凸，逆时针或顺时针）。
     sizes: 每顶点圆角大小（标量或列表）。
@@ -75,7 +80,9 @@ def smooth_polygon(vertices: List[Tuple[float,float]], sizes: Sequence[float], n
     return pts
 
 
-def _regular_polygon_vertices(cx: float, cy: float, sides: int, R_poly: float, rotation: float = 0.0) -> List[Tuple[float,float]]:
+def _regular_polygon_vertices(
+    cx: float, cy: float, sides: int, R_poly: float, rotation: float = 0.0
+) -> List[Tuple[float, float]]:
     """正多边形顶点列表（第一个顶点在正上方）。"""
     verts = []
     for i in range(sides):
@@ -84,8 +91,9 @@ def _regular_polygon_vertices(cx: float, cy: float, sides: int, R_poly: float, r
     return verts
 
 
-def _polygon_edge_radii(cx: float, cy: float, sides: int, R_poly: float, corner_s: float,
-                        n: float, seg: int = 10, rotation: float = 0.0) -> Tuple[List[float], List[float]]:
+def _polygon_edge_radii(
+    cx: float, cy: float, sides: int, R_poly: float, corner_s: float, n: float, seg: int = 10, rotation: float = 0.0
+) -> Tuple[List[float], List[float]]:
     """正多边形超椭圆平滑后的角度→半径查找表。
     返回 (angles, radii) 两个列表，按角度排序，供逐角插值。"""
     verts = _regular_polygon_vertices(cx, cy, sides, R_poly, rotation)
@@ -105,10 +113,7 @@ def _polygon_edge_radii(cx: float, cy: float, sides: int, R_poly: float, corner_
         # 直边中点（保证角度→半径插值覆盖边的中部）
         mid = ((V[0] + V_next[0]) * 0.5, (V[1] + V_next[1]) * 0.5)
         pts.append(mid)
-    ar = sorted(
-        ((math.atan2(p[1] - cy, p[0] - cx),
-          math.hypot(p[0] - cx, p[1] - cy)) for p in pts),
-        key=lambda x: x[0])
+    ar = sorted(((math.atan2(p[1] - cy, p[0] - cx), math.hypot(p[0] - cx, p[1] - cy)) for p in pts), key=lambda x: x[0])
     return [a for a, _ in ar], [r for _, r in ar]
 
 
@@ -137,10 +142,19 @@ def _interp_angle(angles: Sequence[float], radii: Sequence[float], a: float) -> 
     return r0 + (r1 - r0) * t
 
 
-def _teardrop_geometry(bx: float, by: float, R: float, ax: float, ay: float, tip_hw: float,
-                       corner_ratio: float, corner_n: float,
-                       arc_seg: int, smooth_range: float,
-                       min_tip_ratio: float) -> Optional[Dict]:
+def _teardrop_geometry(
+    bx: float,
+    by: float,
+    R: float,
+    ax: float,
+    ay: float,
+    tip_hw: float,
+    corner_ratio: float,
+    corner_n: float,
+    arc_seg: int,
+    smooth_range: float,
+    min_tip_ratio: float,
+) -> Optional[Dict]:
     """台型+圆几何计算（DEV.md §17.4.4）。
     给定圆心 B(bx,by)、半径 R、锚点 A(ax,ay)、平顶半宽 tip_hw，
     计算切线点、圆角点等。返回 dict 或 None（退化时）。
@@ -150,8 +164,8 @@ def _teardrop_geometry(bx: float, by: float, R: float, ax: float, ay: float, tip
     tip = math.hypot(dx, dy)
     if tip < R * min_tip_ratio:
         return None
-    ux, uy = dx / tip, dy / tip   # B→A 单位向量
-    vx, vy = -uy, ux              # 垂直方向
+    ux, uy = dx / tip, dy / tip  # B→A 单位向量
+    vx, vy = -uy, ux  # 垂直方向
     if tip < R * (1.0 + smooth_range):
         tw = (tip - R) / (smooth_range * R)
         tw = tw * tw * (3.0 - 2.0 * tw)
@@ -168,13 +182,15 @@ def _teardrop_geometry(bx: float, by: float, R: float, ax: float, ay: float, tip
         a_right, a_left = -alpha, alpha
         cap_pts = [(ax, ay)]
     else:
-        T_left = _outer_tangent((bx, by), R, A_left, A_right)
-        T_right = _outer_tangent((bx, by), R, A_right, A_left)
+        T_left = _outer_tangent((bx, by), R, A_left, A_right)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
+        T_right = _outer_tangent((bx, by), R, A_right, A_left)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         if T_left is None or T_right is None:
             return None
-        def _angle(T: Tuple[float,float]) -> float:
+
+        def _angle(T: Tuple[float, float]) -> float:
             tx, ty = T[0] - bx, T[1] - by
             return math.atan2(tx * vx + ty * vy, tx * ux + ty * uy)
+
         a_right = _angle(T_right)
         a_left = _angle(T_left)
         s_corner = min(w * corner_ratio, w * 0.95)
@@ -195,15 +211,25 @@ def _teardrop_geometry(bx: float, by: float, R: float, ax: float, ay: float, tip
         cr = min(s_corner, er * 0.9)
         cap_pts.extend(_corner_blend_points(A_right, e_prev_r, e_next_r, cr, corner_n, seg_c))
     return {
-        'bx': bx, 'by': by, 'R': R, 'ux': ux, 'uy': uy, 'vx': vx, 'vy': vy,
-        'T_left': T_left, 'T_right': T_right,
-        'a_left': a_left, 'a_right': a_right,
-        'cap_pts': cap_pts, 'arc_seg': arc_seg,
+        "bx": bx,
+        "by": by,
+        "R": R,
+        "ux": ux,
+        "uy": uy,
+        "vx": vx,
+        "vy": vy,
+        "T_left": T_left,
+        "T_right": T_right,
+        "a_left": a_left,
+        "a_right": a_right,
+        "cap_pts": cap_pts,
+        "arc_seg": arc_seg,
     }
 
 
-def _rounded_rect_edge(cx: float, cy: float, hw: float, hh: float, corner_s: float, n: float,
-                        dx: float, dy: float) -> Tuple[float, float]:
+def _rounded_rect_edge(
+    cx: float, cy: float, hw: float, hh: float, corner_s: float, n: float, dx: float, dy: float
+) -> Tuple[float, float]:
     """射线 (cx,cy)+t*(dx,dy) 与「轴对齐矩形+超椭圆圆角」的交点（DEV.md §17.4.3）。
     直边解析解；圆角区二分求解。"""
     ax, ay = abs(dx), abs(dy)
@@ -225,8 +251,10 @@ def _rounded_rect_edge(cx: float, cy: float, hw: float, hh: float, corner_s: flo
         t0 = max(t0, iw / ax)
     if ay > 1e-12:
         t0 = max(t0, ih / ay)
+
     def f(t: float) -> float:
-        return (max(0.0, ay * t - ih)) ** n + (max(0.0, ax * t - iw)) ** n - s ** n
+        return (max(0.0, ay * t - ih)) ** n + (max(0.0, ax * t - iw)) ** n - s**n
+
     lo, hi = t0, max(hw / max(ax, 1e-12), hh / max(ay, 1e-12))
     for _ in range(32):
         mid = (lo + hi) * 0.5
@@ -238,7 +266,9 @@ def _rounded_rect_edge(cx: float, cy: float, hw: float, hh: float, corner_s: flo
     return cx + dx * t, cy + dy * t
 
 
-def _ray_segment_t(ox: float, oy: float, dx: float, dy: float, p0: Tuple[float, float], p1: Tuple[float, float]) -> Optional[float]:
+def _ray_segment_t(
+    ox: float, oy: float, dx: float, dy: float, p0: Tuple[float, float], p1: Tuple[float, float]
+) -> Optional[float]:
     """射线 O+tD（D 为单位向量）与线段 P0-P1 求交，返回正根 t 或 None。"""
     sx = p1[0] - p0[0]
     sy = p1[1] - p0[1]
@@ -256,7 +286,7 @@ def _wander_cap_edge(cx: float, cy: float, geo: Optional[Dict], dx: float, dy: f
     """射线与漫游台型帽（切线段+超椭圆圆角+平顶线段）求交。
     返回沿射线的交点 (x,y)，射线不经过帽区时返回 None。
     帽轮廓折线 = T_left → cap_pts → T_right（DEV.md §17.4.4）。"""
-    outline = [geo['T_left']] + geo['cap_pts'] + [geo['T_right']]
+    outline = [geo["T_left"]] + geo["cap_pts"] + [geo["T_right"]]  # type: ignore[index]  # None 兜底索引
     best_t = None
     for i in range(len(outline) - 1):
         t = _ray_segment_t(cx, cy, dx, dy, outline[i], outline[i + 1])
@@ -267,7 +297,7 @@ def _wander_cap_edge(cx: float, cy: float, geo: Optional[Dict], dx: float, dy: f
     return (cx + dx * best_t, cy + dy * best_t)
 
 
-def _polygon_area(pts: Sequence[Tuple[float,float]]) -> float:
+def _polygon_area(pts: Sequence[Tuple[float, float]]) -> float:
     """鞋带公式计算有向面积（绝对值为多边形面积，符号表示环绕方向）。"""
     n = len(pts)
     if n < 3:

@@ -13,8 +13,10 @@
 - **编码健壮**：强制子进程 UTF-8（PYTHONIOENCODING/PYTHONUTF8），文本流
   errors="replace"，并剥离 ANSI 转义，避免 Windows GBK 控制台崩解码。
 """
+
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
@@ -22,6 +24,8 @@ import sys
 import threading
 
 from PySide6.QtCore import QObject, Signal
+
+logger = logging.getLogger(__name__)
 
 # ANSI 转义序列（颜色/光标控制）正则，pip 输出里若带则剥除
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
@@ -81,8 +85,7 @@ class PipInstaller(QObject):
         if not self._reqs:
             self.finished.emit(False, "没有可安装的依赖")
             return
-        self._thread = threading.Thread(
-            target=self._worker, name="slimel-pip", daemon=True)
+        self._thread = threading.Thread(target=self._worker, name="slimel-pip", daemon=True)
         self._thread.start()
 
     def cancel(self):
@@ -93,14 +96,18 @@ class PipInstaller(QObject):
             try:
                 proc.terminate()
             except Exception:
-                pass
+                logger.debug("终止 pip 子进程失败", exc_info=True)
 
     # ---------- 后台实现 ----------
     def _build_command(self):
         cmd = [
-            sys.executable, "-m", "pip", "install",
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
             "--disable-pip-version-check",  # 不刷新版本提示
-            "--progress-bar", "on",         # 管道下也尽量输出 \r 进度
+            "--progress-bar",
+            "on",  # 管道下也尽量输出 \r 进度
             *self._reqs,
         ]
         if self._index_url:
@@ -114,7 +121,7 @@ class PipInstaller(QObject):
         env["PYTHONUTF8"] = "1"
         popen_kwargs = dict(
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,       # 错误流并入输出流，保序
+            stderr=subprocess.STDOUT,  # 错误流并入输出流，保序
             text=True,
             encoding="utf-8",
             errors="replace",
@@ -123,10 +130,9 @@ class PipInstaller(QObject):
         )
         if sys.platform == "win32":
             # 关键：不弹 cmd 黑窗
-            popen_kwargs["creationflags"] = getattr(
-                subprocess, "CREATE_NO_WINDOW", 0)
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            self._proc = subprocess.Popen(cmd, **popen_kwargs)
+            self._proc = subprocess.Popen(cmd, **popen_kwargs)  # type: ignore[call-overload]  # ctypes/Popen 动态缓冲
         except FileNotFoundError as exc:
             self.finished.emit(False, f"找不到可用的 Python/pip：{exc}")
             return

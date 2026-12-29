@@ -1,13 +1,19 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
 slime/script/script_configs/*.json
 # Python 打包构建产物（pip wheel / build 会在源码树临时生成）
 build/
 dist/
 *.egg-info/
+.venv/
 
 # 运行时状态（不打包）
+logs/
+_hub_token.json
 user_prefs.json
 user_prefs.json.tmp
 instance.json

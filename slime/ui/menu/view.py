@@ -20,29 +20,44 @@
 对外方法/属性签名冻结（slime_ball、states、behavior、shapes 的调用不改）；
 旧 ``from slime.menu import SlimeMenu`` 兼容路径统一并入 ``slime.legacy`` 门面。
 """
+
 from __future__ import annotations
+
 from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
+
 from PySide6.QtCore import QPoint
-from PySide6.QtGui import QPainter, QFont, QFontMetrics
-from ...panels.panel_base import PanelBase
+from PySide6.QtGui import QFont, QFontMetrics, QPainter
+
 from ...containers import menu_snapshot
-# C0：菜单黑盒三端口——跨模块只读值经 MenuInput 快照传入，文字测量经 TextMeasurer
-from .ports import MenuInput, FontMetricsMeasurer, MenuIntentKind
-# C1：样式级联（菜单绘制真正消费的纯数据规则表）
-from ..style import menu_item_cascade
-# C2：结构模型（节点/页面栈/导航）零 Qt
-from .model import MenuModel
+from ...panels.panel_base import PanelBase
+
 # C3：三段槽盒模型（面板尺寸/行矩形/命中），屏幕↔内部坐标只换算一次
 from ..box import RowLattice, panel_half_size
+
+# C1：样式级联（菜单绘制真正消费的纯数据规则表）
+from ..style import menu_item_cascade
+
 # C4：交互/动画状态机零 Qt，本类只做边界适配
 from .controller import MenuController, MenuGeometry
+
 # C5：菜单文字绘制（投影/描边/填充 + 伪状态取色 + 开合淡入）
 from .menu_paint import paint_menu_text
+
+# C2：结构模型（节点/页面栈/导航）零 Qt
+from .model import MenuModel
+
+# C0：菜单黑盒三端口——跨模块只读值经 MenuInput 快照传入，文字测量经 TextMeasurer
+from .ports import FontMetricsMeasurer, MenuInput, MenuIntentKind
+
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
+
     from ...config import SlimeConfig
+
     # C8：图标主题只在注解里出现（运行时默认 None，不产生 Qt 依赖）
     from .icons import IconTheme
+
+
 class SlimeMenu(PanelBase):
     def __init__(self, cfg: "SlimeConfig") -> None:
         self.cfg = cfg
@@ -78,11 +93,11 @@ class SlimeMenu(PanelBase):
         self.controller.closing = bool(flag)
 
     @property
-    def _disp_hw(self) -> Optional[float]:
+    def _disp_hw(self) -> Optional[float]:  # type: ignore[override]  # Qt 属性读写差异
         return self.controller._disp_hw
 
     @property
-    def _disp_hh(self) -> Optional[float]:
+    def _disp_hh(self) -> Optional[float]:  # type: ignore[override]  # Qt 属性读写差异
         return self.controller._disp_hh
 
     # ---- 结构状态兼容属性：委托到 model（外部 slime_ball 仍按旧名读写）----
@@ -113,7 +128,7 @@ class SlimeMenu(PanelBase):
         sig = (cfg.ui.theme.font_size_screen, cfg.ui.theme.font_bold, cfg.ui.theme.font_family)
         if sig == self._font_sig:
             return
-        self._font_sig = sig
+        self._font_sig = sig  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         font = QFont()
         font.setPixelSize(int(cfg.ui.theme.font_size_screen))
         font.setBold(bool(cfg.ui.theme.font_bold))
@@ -122,72 +137,92 @@ class SlimeMenu(PanelBase):
         self._font = font
         self._fm = QFontMetrics(font)
         self._measurer = FontMetricsMeasurer(self._fm)
+
     # ---------- 菜单项管理（一行委托模型，签名冻结）----------
     def add_item(self, label: str, callback: Optional[Callable]) -> None:
         self.model.add_item(label, callback)
+
     def add_submenu(self, label: str, sub_items: List[Tuple[str, object]]) -> None:
         """添加子菜单项。sub_items 是 [(label, callback), ...]。
         点击后进入子页面，子页面自动追加「← 返回」项。"""
         self.model.add_submenu(label, sub_items)
+
     def clear(self) -> None:
         self.model.clear()
+
     def replace_root(self, root_items: List[Tuple[str, object]]) -> None:
         """重建根菜单条目，同时尽量保持当前所在的子菜单页面。
         用于动态内容刷新（如 brain 脚本启停后刷新 ✓/○ 标记）。"""
         self.model.replace_root(root_items)
+
     # ---------- 程序化页面导航 / 忙碌只读模式（委托）----------
     def goto_page(self, title: str, items: List[Tuple[str, object]], add_back: bool = True) -> None:
         """程序化进入一个子页面（等价于点击 submenu，但由代码驱动）。"""
         self.model.goto_page(title, items, add_back)
+
     def replace_page(self, title: str, items: List[Tuple[str, object]], add_back: bool = True) -> None:
         """原地替换当前页内容（确认页→安装中→结果页切换，不增加栈深度）。"""
         self.model.replace_page(title, items, add_back)
+
     def pop_page(self) -> None:
         """程序化返回上一页（等价于点「← 返回」）。"""
         self.model.pop_page()
+
     def set_busy(self, flag: bool) -> None:
         """开关忙碌只读模式：开启后禁悬停、handle_click 吞掉全部点击。"""
         self.model.set_busy(flag)
+
     def _visible_items(self):
         """当前页面显示的节点（根页面或子菜单页面）。"""
         return self.model.visible_nodes()
+
     # ---------- 开关（委托控制器）----------
     def open(self) -> None:
         self.controller.request_open()
+
     def close(self) -> None:
         self.controller.request_close()
+
     def is_active(self) -> bool:
         return self.controller.is_active()
+
     def toggle(self) -> None:
         self.controller.toggle()
+
     def hard_reset(self) -> None:
         """硬关闭：立即归零、停动画、清空页面栈（宿主演示入口，替代三行直写）。"""
         self.controller.hard_reset()
+
     # ---------- 每帧更新：边界打包 → 控制器推进 → 消费对外意图 ----------
-    def _geometry(self, ctx: "SlimeBall", inp: MenuInput,
-                  target_hw: float, target_hh: float) -> MenuGeometry:
+    def _geometry(self, ctx: "SlimeBall", inp: MenuInput, target_hw: float, target_hh: float) -> MenuGeometry:
         """把 ctx/盒模型几何打包成控制器需要的纯值（内部坐标）。
         在尺寸缓动**之后**调用：中心 screen_offset 依赖本帧缓动后的显示尺寸。"""
         cx, cy = self.shape_center(ctx)
         item_h = self.cfg.ui.layout.item_height_screen / inp.S
         eye_area = item_h * self.cfg.ui.layout.eye_area_ratio
         return MenuGeometry(
-            target_hw=target_hw, target_hh=target_hh,
-            center_x=cx, center_y=cy, item_h=item_h, eye_area=eye_area,
-            row_count=len(self._visible_items()))
+            target_hw=target_hw,
+            target_hh=target_hh,
+            center_x=cx,
+            center_y=cy,
+            item_h=item_h,
+            eye_area=eye_area,
+            row_count=len(self._visible_items()),
+        )
+
     def update(self, ctx: "SlimeBall", dt: float) -> None:
         inp = MenuInput.from_context(ctx)  # C0：跨模块只读值只在此取齐
         # 第一步：开合 + 显示尺寸缓动（目标尺寸随页面/文字宽度变化）
         thw, thh, _ = self.target_size(ctx)
-        intents = self.controller.advance(
-            inp, self.cfg.ui.layout, thw, thh)
+        intents = self.controller.advance(inp, self.cfg.ui.layout, thw, thh)
         # 第二步：用缓动后的显示尺寸构建几何，再更新悬停（帧内顺序同历史）
         geometry = self._geometry(ctx, inp, thw, thh)
         self.controller.settle_hover(inp, self.cfg.ui.layout, geometry)
         # 消费意图：关闭动画归零 → 恢复开菜单前快照（不破坏 PanelBase.update 签名）
         for intent in intents:
             if intent.kind is MenuIntentKind.CLOSED_FINISHED:
-                menu_snapshot.apply(ctx, getattr(ctx, '_menu_snapshot', {}))
+                menu_snapshot.apply(ctx, getattr(ctx, "_menu_snapshot", {}))
+
     # ---------- 目标尺寸计算（内部坐标） ----------
     def target_size(self, ctx: "SlimeBall") -> Tuple[float, float, float]:
         """返回圆角矩形目标 (half_w, half_h, corner_r)，内部坐标。"""
@@ -202,28 +237,35 @@ class SlimeMenu(PanelBase):
         max_text_w = 0
         for node in rows:
             w = self._measurer.advance_screen(node.label) / S
-            max_text_w = max(max_text_w, w)
+            max_text_w = max(max_text_w, w)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         # C3：面板半宽/半高公式收敛到 ui.box.panel_half_size（与历史逐字一致）
         lay = self.cfg.ui.layout
         hw, hh = panel_half_size(
-            item_h=item_h, pad=pad, eye_dx=eye_dx, min_hw=min_hw,
+            item_h=item_h,
+            pad=pad,
+            eye_dx=eye_dx,
+            min_hw=min_hw,
             height_item_factor=lay.height_item_factor,
             height_pad_factor=lay.height_pad_factor,
-            row_count=len(rows), max_label_w=max_text_w)
+            row_count=len(rows),
+            max_label_w=max_text_w,
+        )
         return hw, hh, 0.0
+
     def _hit_test(self, ctx: "SlimeBall", mx: float, my: float, S: float) -> int:
         # C3：行几何/命中统一由 RowLattice 计算（与绘制共用同一行矩形来源）
         hw, hh, _ = self.display_size(ctx)
         cx, cy = self.shape_center(ctx)
         item_h = self.cfg.ui.layout.item_height_screen / S
         eye_area = item_h * self.cfg.ui.layout.eye_area_ratio
-        lattice = RowLattice(cx, cy, hw, hh, item_h, eye_area,
-                             len(self._visible_items()))
+        lattice = RowLattice(cx, cy, hw, hh, item_h, eye_area, len(self._visible_items()))
         return lattice.row_index_at(mx, my)
+
     def hit_test_screen(self, ctx: "SlimeBall", sx: float, sy: float) -> int:
         inp = MenuInput.from_context(ctx)
         mx, my = inp.screen_to_internal(sx, sy)
         return self._hit_test(ctx, mx, my, inp.S)
+
     # ---------- 点击处理：屏幕坐标换算后交控制器分发 ----------
     def handle_click(self, ctx: "SlimeBall", gpos: QPoint) -> bool:
         if not self.is_active():
@@ -234,10 +276,12 @@ class SlimeMenu(PanelBase):
         geometry = self._geometry(ctx, inp, thw, thh)
         self.controller.click_at(mx, my, geometry)
         return True
+
     # ---------- 屏幕分辨率叠加自绘（C7：实现 OverlayParticipant）----------
     def overlay_active(self, ctx: "SlimeBall") -> bool:
         """菜单展开到可见即占据叠加层（绘制层另有 0.01 绘制门，二者之间不产生像素）。"""
         return self.is_active()
+
     def overlay_paint(self, painter: QPainter, ctx: "SlimeBall") -> None:
         """C5：组装几何/字体/级联表，绘制委托 menu_paint。"""
         self._ensure_font(ctx.cfg)
@@ -264,6 +308,7 @@ class SlimeMenu(PanelBase):
             hover_index=self.hover_index,
             icon_theme=self.icon_theme,
         )
+
     def draw_text(self, painter: QPainter, ctx: "SlimeBall") -> None:
         """冻结名兼容（M3.2）：等价 overlay_paint，供旧调用点使用。"""
         self.overlay_paint(painter, ctx)

@@ -5,6 +5,7 @@
 渲染结束（含异常路径）调 :func:`end_frame_caches` 无条件释放三级缓存。
 Layer2：依赖 shapes（轮廓/缓存）、lens（背景扭曲）、cursor_capture（光标）。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -12,8 +13,9 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QRect, Qt
 
 from ..behavior.body.path import build_body_path, end_body_path_cache
-from .lens import distort as lens_distort, end_edge_table_cache
 from .cursor_capture import get_system_cursor
+from .lens import distort as lens_distort
+from .lens import end_edge_table_cache
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
@@ -60,8 +62,7 @@ def prepare_background(ctx: "SlimeBall") -> None:
         return
     iw = max(1, int(sample.width() / ctx.S))
     ih = max(1, int(sample.height() / ctx.S))
-    raw = sample.scaled(
-        iw, ih, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+    raw = sample.scaled(iw, ih, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation)
     ctx._bg_ox = br.x() - m
     ctx._bg_oy = br.y() - m
     # 按实时轮廓做球面透镜扭曲（圆/椭球/水滴锥尖/膜变形/粘墙自适应）

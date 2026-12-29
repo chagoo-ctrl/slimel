@@ -6,6 +6,7 @@
 :meth:`overlay_paint` 自绘后结束（协议见 ``panels.panel_protocol.OverlayParticipant``）。
 未来史莱姆会话面板只需实现该协议并在 :func:`_participants` 登记，宿主无需改动。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Tuple
@@ -16,6 +17,7 @@ from ..states import MENU
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
+
     from ..panels.panel_protocol import OverlayParticipant
 
 

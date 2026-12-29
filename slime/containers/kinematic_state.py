@@ -6,6 +6,7 @@ stretch_amt/stick_side/stick_nx/stick_ny 由 states·menu·wander·demo 多方�
 因此全部经 LegacyFields 的 property 暴露旧名，写者代码零改动、行为不变。
 SlimeBall 持有一个实例。Layer0 纯数据（Qt 类型仅注解引用）。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

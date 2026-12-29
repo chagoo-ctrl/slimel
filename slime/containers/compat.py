@@ -9,6 +9,7 @@ SlimeBall 以多继承混入本类（class SlimeBall(LegacyFields, QWidget)）�
 self.frames/self.eyes/self.membrane 由 SlimeBall 自己在 __init__ 创建。
 待未来外部模块直连容器后，本类可整体删除。
 """
+
 from __future__ import annotations
 
 
@@ -26,12 +27,14 @@ class LegacyFields:
     # —— FrameCache（self.frames）——
     _body_path_cache = _prop("frames", "body_path")
     _edge_table_cache = _prop("frames", "edge_table")
+    _xframe_edge = _prop("frames", "xframe_edge")
     _grad_dist_cache = _prop("frames", "grad_dist")
     _bg_pix = _prop("frames", "bg_pix")
     _bg_ox = _prop("frames", "bg_ox")
     _bg_oy = _prop("frames", "bg_oy")
     _cursor_pm = _prop("frames", "cursor_pm")
     _cursor_hs = _prop("frames", "cursor_hs")
+    _cursor_mirror_cache = _prop("frames", "cursor_mirror")
 
     # —— EyeState（self.eyes）——
     _eye_bx = _prop("eyes", "bx")

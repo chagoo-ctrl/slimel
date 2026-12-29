@@ -9,18 +9,20 @@ hbmColor（32 位带 alpha）→ GetDIBits 直接读像素转 QPixmap。
 老式单色/低色深光标（hbmColor 为空或非 32 位）回退到 DrawIconEx。
 非 Windows 平台返回 None。
 """
+
 from __future__ import annotations
 
-from typing import Any, Optional, Tuple
-import sys
 import ctypes
+import sys
 from ctypes import wintypes
-from PySide6.QtGui import QPixmap, QImage
+from typing import Any, Optional, Tuple
+
+from PySide6.QtGui import QImage, QPixmap
 
 # 句柄缓存：{hCursor: (QPixmap, hs_x, hs_y)}
 # 光标句柄种类有限（箭头/文本/手型/等待等），但长时间运行切换大量光标后
 # 仍会缓慢增长。设上限，超过时清空（简单策略，光标图案会重新抓取一次）。
-_cache = {}
+_cache: dict = {}
 _last_handle = None
 _CACHE_MAX = 64
 
@@ -39,9 +41,16 @@ def _setup_prototypes(user32: Any, gdi32: Any) -> None:
     user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
     user32.ReleaseDC.restype = ctypes.c_int
     user32.DrawIconEx.argtypes = [
-        wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HICON,
-        ctypes.c_int, ctypes.c_int, wintypes.UINT, wintypes.HBRUSH,
-        wintypes.UINT]
+        wintypes.HDC,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.HICON,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+        wintypes.HBRUSH,
+        wintypes.UINT,
+    ]
     user32.DrawIconEx.restype = wintypes.BOOL
     user32.GetSystemMetrics.argtypes = [ctypes.c_int]
     user32.GetSystemMetrics.restype = ctypes.c_int
@@ -53,8 +62,13 @@ def _setup_prototypes(user32: Any, gdi32: Any) -> None:
     gdi32.DeleteDC.argtypes = [wintypes.HDC]
     gdi32.DeleteDC.restype = wintypes.BOOL
     gdi32.CreateDIBSection.argtypes = [
-        wintypes.HDC, ctypes.c_void_p, wintypes.UINT,
-        ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]
+        wintypes.HDC,
+        ctypes.c_void_p,
+        wintypes.UINT,
+        ctypes.POINTER(ctypes.c_void_p),
+        wintypes.HANDLE,
+        wintypes.DWORD,
+    ]
     gdi32.CreateDIBSection.restype = wintypes.HBITMAP
     gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
     gdi32.SelectObject.restype = wintypes.HGDIOBJ
@@ -63,8 +77,14 @@ def _setup_prototypes(user32: Any, gdi32: Any) -> None:
     gdi32.GetObjectW.argtypes = [wintypes.HGDIOBJ, ctypes.c_int, ctypes.c_void_p]
     gdi32.GetObjectW.restype = ctypes.c_int
     gdi32.GetDIBits.argtypes = [
-        wintypes.HDC, wintypes.HBITMAP, wintypes.UINT, wintypes.UINT,
-        ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT]
+        wintypes.HDC,
+        wintypes.HBITMAP,
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.UINT,
+    ]
     gdi32.GetDIBits.restype = ctypes.c_int
 
 
@@ -127,22 +147,21 @@ def _bmp_to_pixmap_getdibits(gdi32: Any, user32: Any, hbm: int) -> Optional[QPix
     bih = BITMAPINFOHEADER()
     bih.biSize = ctypes.sizeof(BITMAPINFOHEADER)
     bih.biWidth = w
-    bih.biHeight = -h          # top-down，和 QImage 行序一致
+    bih.biHeight = -h  # top-down，和 QImage 行序一致
     bih.biPlanes = 1
     bih.biBitCount = 32
-    bih.biCompression = 0      # BI_RGB
+    bih.biCompression = 0  # BI_RGB
 
     buf = ctypes.create_string_buffer(w * h * 4)
     hdc = user32.GetDC(None)
     try:
-        copied = gdi32.GetDIBits(
-            hdc, hbm, 0, h, buf, ctypes.byref(bih), 0)  # DIB_RGB_COLORS=0
+        copied = gdi32.GetDIBits(hdc, hbm, 0, h, buf, ctypes.byref(bih), 0)  # DIB_RGB_COLORS=0
     finally:
         user32.ReleaseDC(None, hdc)
     if copied == 0:
         return None
 
-    img = QImage(buf, w, h, w * 4, QImage.Format_ARGB32)
+    img = QImage(buf, w, h, w * 4, QImage.Format.Format_ARGB32)  # type: ignore[call-overload]  # ctypes/Popen 动态缓冲
     return QPixmap.fromImage(img.copy())  # copy 脱离临时 buffer
 
 
@@ -165,8 +184,7 @@ def _bmp_to_pixmap_drawicon(user32: Any, gdi32: Any, hCursor: int) -> Optional[Q
         bih.biCompression = 0
 
         bits = ctypes.c_void_p()
-        hbm = gdi32.CreateDIBSection(
-            hdc_mem, ctypes.byref(bih), 0, ctypes.byref(bits), None, 0)
+        hbm = gdi32.CreateDIBSection(hdc_mem, ctypes.byref(bih), 0, ctypes.byref(bits), None, 0)
         if not hbm or not bits.value:
             return None
         ctypes.memset(bits, 0, cx * cy * 4)
@@ -176,7 +194,7 @@ def _bmp_to_pixmap_drawicon(user32: Any, gdi32: Any, hCursor: int) -> Optional[Q
         gdi32.SelectObject(hdc_mem, old)
         old = None
 
-        img = QImage(bits, cx, cy, cx * 4, QImage.Format_ARGB32)
+        img = QImage(bits, cx, cy, cx * 4, QImage.Format.Format_ARGB32)  # type: ignore[call-overload]  # ctypes/Popen 动态缓冲
         return QPixmap.fromImage(img.copy())
     finally:
         if old is not None:
@@ -261,9 +279,10 @@ def get_system_cursor() -> Optional[Tuple[QPixmap, int, int]]:
     dpr = _get_dpi_scale(user32, gdi32)
     if dpr > 1.01:
         from PySide6.QtCore import Qt
+
         nw = max(1, int(round(pm.width() / dpr)))
         nh = max(1, int(round(pm.height() / dpr)))
-        pm = pm.scaled(nw, nh, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        pm = pm.scaled(nw, nh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
         hs_x = int(round(hs_x / dpr))
         hs_y = int(round(hs_y / dpr))
     # 缓存上限保护：超过则清空（光标种类有限，重建开销可忽略）

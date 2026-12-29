@@ -1,4 +1,5 @@
 """更新清单/版本纯逻辑测试。"""
+
 from __future__ import annotations
 
 import json
@@ -9,16 +10,20 @@ from slime.update.version import is_newer, parse_version, satisfies
 
 def _manifest(**over):
     core = {
-        "id": "core", "version": "0.1.33",
+        "id": "core",
+        "version": "0.1.33",
         "url": "https://sagehuang.com/software/slime/slime_versions/slime-0.1.33.zip.enc",
-        "sha256": "a" * 64, "size": 100,
-        "plain_sha256": "b" * 64, "plain_size": 200,
-        "encrypted": True, "package_format": "aes-gcm-v1",
-        "requires_slimel": ">=0.1.28", "restart": "core",
+        "sha256": "a" * 64,
+        "size": 100,
+        "plain_sha256": "b" * 64,
+        "plain_size": 200,
+        "encrypted": True,
+        "package_format": "aes-gcm-v1",
+        "requires_slimel": ">=0.1.28",
+        "restart": "core",
     }
     core.update(over.pop("core", {}))
-    data = {"schema": 1, "channel": "stable", "generated_at": "2026-12-10T00:00:00+08:00",
-            "core": core, "scripts": []}
+    data = {"schema": 1, "channel": "stable", "generated_at": "2026-12-10T00:00:00+08:00", "core": core, "scripts": []}
     data.update(over)
     return data
 
@@ -62,14 +67,13 @@ def main() -> int:
     except ManifestError:
         check("拒绝未知 schema", True)
 
-    m2 = parse_manifest(json.dumps(_manifest(revoked=[
-        {"id": "core", "version": "0.1.31", "reason": "bad"}
-    ])).encode())
+    m2 = parse_manifest(json.dumps(_manifest(revoked=[{"id": "core", "version": "0.1.31", "reason": "bad"}])).encode())
     check("撤销表", m2.is_revoked("core", "0.1.31") and not m2.is_revoked("core", "0.1.33"))
 
     print("\n===== 更新清单测试：%d 通过 / %d 失败 =====" % (12 - len(failures), len(failures)))
-    return 1 if failures else 0
+    assert not failures, failures
+    return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def test_test_update_manifest():
+    main()

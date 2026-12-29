@@ -14,6 +14,7 @@
 
 运行：python test_input_router.py
 """
+
 import os
 import sys
 from types import SimpleNamespace
@@ -27,8 +28,7 @@ from PySide6.QtCore import QPoint, Qt
 from slime.physics import REF_DT
 from slime.states import IDLE, DRAG, HANG, FLY, FALL, MENU
 import slime.input_router as ir
-from slime.input_router import (hit_body, route_press, route_move, route_release,
-                                MouseVelocityTracker, PressAction)
+from slime.input_router import hit_body, route_press, route_move, route_release, MouseVelocityTracker, PressAction
 
 errors = []
 
@@ -128,9 +128,14 @@ class FakeCtx:
         self._hit_body_error_count = 0
         self._hit_body_last_log = 0.0
         self.cfg = SimpleNamespace(
-            mouse_vel_smooth=0.45, fly_threshold=13.0, fly_speed_mul=1.0,
-            fall_drop_dist=2.0, R=50.0, click_particle_count=0,
-            click_particle_speed=0)
+            mouse_vel_smooth=0.45,
+            fly_threshold=13.0,
+            fly_speed_mul=1.0,
+            fall_drop_dist=2.0,
+            R=50.0,
+            click_particle_count=0,
+            click_particle_speed=0,
+        )
         self.screen_geo = FakeScreenGeo()
         self.form_controller = FakeForm()
         self.menu = FakeMenu()
@@ -189,8 +194,7 @@ try:
     r2 = hit_body(ctx, QPoint(50, 50))
     check("异常时放行 False", r1 is False and r2 is False)
     check("异常计数累加（2 次）", ctx._hit_body_error_count == 2)
-    check("5 秒内限流：last_log 不重复刷新",
-          first_log > 0 and ctx._hit_body_last_log == first_log)
+    check("5 秒内限流：last_log 不重复刷新", first_log > 0 and ctx._hit_body_last_log == first_log)
 finally:
     ir.build_body_path = orig_bbp
 
@@ -223,16 +227,19 @@ try:
     ir.hit_body = lambda c, g: True
     gp = QPoint(50, 50)
     r = route_press(ctx, Qt.LeftButton, gp)
-    check("表单打开左键 -> FORM_PRESS 且交表单",
-          r.action == PressAction.FORM_PRESS and ctx.form_controller.pressed == [gp])
+    check(
+        "表单打开左键 -> FORM_PRESS 且交表单",
+        r.action == PressAction.FORM_PRESS and ctx.form_controller.pressed == [gp],
+    )
     r = route_press(ctx, Qt.RightButton, gp)
-    check("表单打开右键命中 -> FORM_CANCEL",
-          r.action == PressAction.FORM_CANCEL and ctx.form_controller.cancelled == 1)
+    check("表单打开右键命中 -> FORM_CANCEL", r.action == PressAction.FORM_CANCEL and ctx.form_controller.cancelled == 1)
 
     ir.hit_body = lambda c, g: False
     r = route_press(ctx, Qt.LeftButton, gp)
-    check("表单打开左键不判命中（始终交表单）",
-          r.action == PressAction.FORM_PRESS and len(ctx.form_controller.pressed) == 2)
+    check(
+        "表单打开左键不判命中（始终交表单）",
+        r.action == PressAction.FORM_PRESS and len(ctx.form_controller.pressed) == 2,
+    )
     r = route_press(ctx, Qt.RightButton, gp)
     check("表单打开右键未命中 -> IGNORE", r.action == PressAction.IGNORE)
 finally:
@@ -248,23 +255,20 @@ try:
     ir.hit_body = lambda c, g: True
     gp = QPoint(50, 50)
     r = route_press(ctx, Qt.LeftButton, gp)
-    check("菜单左键命中 -> MENU_CLICK",
-          r.action == PressAction.MENU_CLICK and ctx.menu.clicks == [gp])
+    check("菜单左键命中 -> MENU_CLICK", r.action == PressAction.MENU_CLICK and ctx.menu.clicks == [gp])
     ctx.menu.busy = True
     r = route_press(ctx, Qt.RightButton, gp)
-    check("菜单右键命中且安装忙碌 -> INSTALL_CANCEL",
-          r.action == PressAction.INSTALL_CANCEL
-          and ctx.script_host.cancelled == 1 and ctx.menu.closed == 0)
+    check(
+        "菜单右键命中且安装忙碌 -> INSTALL_CANCEL",
+        r.action == PressAction.INSTALL_CANCEL and ctx.script_host.cancelled == 1 and ctx.menu.closed == 0,
+    )
     ctx.menu.busy = False
     r = route_press(ctx, Qt.RightButton, gp)
-    check("菜单右键命中非忙碌 -> MENU_CLOSE",
-          r.action == PressAction.MENU_CLOSE and ctx.menu.closed == 1)
+    check("菜单右键命中非忙碌 -> MENU_CLOSE", r.action == PressAction.MENU_CLOSE and ctx.menu.closed == 1)
 
     ir.hit_body = lambda c, g: False
-    check("菜单左键未命中 -> IGNORE",
-          route_press(ctx, Qt.LeftButton, gp).action == PressAction.IGNORE)
-    check("菜单右键未命中 -> IGNORE",
-          route_press(ctx, Qt.RightButton, gp).action == PressAction.IGNORE)
+    check("菜单左键未命中 -> IGNORE", route_press(ctx, Qt.LeftButton, gp).action == PressAction.IGNORE)
+    check("菜单右键未命中 -> IGNORE", route_press(ctx, Qt.RightButton, gp).action == PressAction.IGNORE)
 finally:
     ir.hit_body = orig_hit
 
@@ -280,8 +284,7 @@ try:
     check("非菜单左键命中 -> GRAB", r.action == PressAction.GRAB)
     check("GRAB 给出内部坐标", r.grab_local == (40.0, 60.0))
     check("抓起先停 demo/wander（on_user_interact）", ctx.behavior.interacts == 1)
-    check("dragging/press_time 已置位",
-          ctx.dragging is True and ctx.press_time == 3.5)
+    check("dragging/press_time 已置位", ctx.dragging is True and ctx.press_time == 3.5)
     check("IDLE 起抓起走真实 begin_drag -> DRAG", ctx.state == DRAG)
     check("begin_drag 设置 drag_offset", ctx.drag_offset == gp)
 
@@ -302,22 +305,18 @@ try:
 
     # DRAG/HANG 中右键：不弹菜单、不穿透（NONE，事件保持默认接受）
     ctx4 = FakeCtx(state=DRAG)
-    check("拖动中右键 -> NONE",
-          route_press(ctx4, Qt.RightButton, gp).action == PressAction.NONE)
+    check("拖动中右键 -> NONE", route_press(ctx4, Qt.RightButton, gp).action == PressAction.NONE)
     ir.open_menu = orig_open
 
     # 中键：不处理
-    check("中键 -> NONE",
-          route_press(FakeCtx(state=IDLE), Qt.MiddleButton, gp).action
-          == PressAction.NONE)
+    check("中键 -> NONE", route_press(FakeCtx(state=IDLE), Qt.MiddleButton, gp).action == PressAction.NONE)
 
     ir.hit_body = lambda c, g: False
-    check("非菜单左键未命中 -> IGNORE",
-          route_press(FakeCtx(state=IDLE), Qt.LeftButton, gp).action
-          == PressAction.IGNORE)
+    check(
+        "非菜单左键未命中 -> IGNORE", route_press(FakeCtx(state=IDLE), Qt.LeftButton, gp).action == PressAction.IGNORE
+    )
     ctx5 = FakeCtx(state=IDLE)
-    check("非菜单右键未命中 -> IGNORE",
-          route_press(ctx5, Qt.RightButton, gp).action == PressAction.IGNORE)
+    check("非菜单右键未命中 -> IGNORE", route_press(ctx5, Qt.RightButton, gp).action == PressAction.IGNORE)
     check("穿透时不触发 on_user_interact", ctx5.behavior.interacts == 0)
 finally:
     ir.hit_body = orig_hit
@@ -371,11 +370,9 @@ n.dragging = True
 check("右键松手不消费", route_release(n, Qt.RightButton) is False)
 check("非左键不改 dragging/状态", n.dragging is True and n.state == HANG)
 
+
 # ---------------------------------------------------------------------------
 # 汇总
 # ---------------------------------------------------------------------------
-print()
-if errors:
-    print(f"INPUT ROUTER TESTS FAILED: {len(errors)} -> {errors}")
-    sys.exit(1)
-print("ALL INPUT ROUTER TESTS PASSED")
+def test_input_router():
+    assert not errors, errors

@@ -1,4 +1,5 @@
 """更新器 CLI：由 updater/slimel_updater.py 和计划任务调用。"""
+
 from __future__ import annotations
 
 import argparse
@@ -19,8 +20,10 @@ def _default_root() -> Path:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="slimel-updater", add_help=True)
     p.add_argument("--install-dir", default=os.environ.get("SLIME_INSTALL_DIR", ""))
-    p.add_argument("--manifest-url", default=os.environ.get(
-        "SLIME_MANIFEST_URL", "https://sagehuang.com/software/slime/update/manifest.json"))
+    p.add_argument(
+        "--manifest-url",
+        default=os.environ.get("SLIME_MANIFEST_URL", "https://sagehuang.com/software/slime/update/manifest.json"),
+    )
     p.add_argument("--token", default=os.environ.get("SLIME_DL", ""))
     p.add_argument("--password", default=os.environ.get("SLIME_PASS", ""))
     p.add_argument("--check", action="store_true", help="只检查，不安装")
@@ -36,8 +39,7 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.install_dir).expanduser() if args.install_dir else _default_root()
     logger = get_logger(root)
     host = HelperHost(root, logger=logger)
-    engine = UpdateEngine(root, args.manifest_url, token=args.token,
-                          password=args.password, host=host, logger=logger)
+    engine = UpdateEngine(root, args.manifest_url, token=args.token, password=args.password, host=host, logger=logger)
 
     if args.status:
         data = {
@@ -51,8 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         plan = engine.check()
     except UpdateError as exc:
         if args.json:
-            print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)},
-                             ensure_ascii=False))
+            print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, ensure_ascii=False))
         else:
             print(f"检查失败：{exc.code} {exc}")
         return 2
@@ -66,8 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if plan.blocked:
         if args.json:
-            print(json.dumps({"ok": False, "error": plan.blocked[0], "blocked": plan.blocked},
-                             ensure_ascii=False))
+            print(json.dumps({"ok": False, "error": plan.blocked[0], "blocked": plan.blocked}, ensure_ascii=False))
         else:
             print("更新被阻塞：" + ",".join(plan.blocked))
         return 3
@@ -82,8 +82,7 @@ def main(argv: list[str] | None = None) -> int:
         result = engine.install(plan)
     except UpdateError as exc:
         if args.json:
-            print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)},
-                             ensure_ascii=False))
+            print(json.dumps({"ok": False, "error": exc.code, "message": str(exc)}, ensure_ascii=False))
         else:
             print(f"安装失败：{exc.code} {exc}")
         return 4

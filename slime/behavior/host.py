@@ -11,28 +11,31 @@
 - 不直接持有脚本，脚本 brain 经 ``ctx.script_mgr.update_brains`` 鸭子调用；
 - 菜单 hard_reset/close/snapshot、窗口 move、粒子积分等仍留主窗口。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
 from ..states import update_state
+from .busy_wave import update_busy_wave
 from .controllers import Demo, WanderController
 from .effects import (
-    compute_membrane,
-    update_wake,
-    update_ripples,
     check_membrane_crossing,
+    compute_membrane,
     emit_interaction_particles,
+    update_ripples,
+    update_wake,
 )
-from .eye import update_eye_base, finalize_eyes
-from .springs import smooth_membrane_springs
-from .busy_wave import update_busy_wave
 from .expression import finalize_expression
+from .eye import finalize_eyes, update_eye_base
+from .springs import smooth_membrane_springs
 
 if TYPE_CHECKING:
-    from ..config import SlimeConfig
     from PySide6.QtCore import QPoint
+
     from slime_ball import SlimeBall
+
+    from ..config import SlimeConfig
 
 
 class BehaviorHost:

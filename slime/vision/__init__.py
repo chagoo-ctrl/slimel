@@ -12,14 +12,15 @@
 lens 依赖 behavior.body.path（同属 Layer2，方向合法）。本包为纯结构归并
 （阶段三），不含任何算法改动。
 """
+
 from .capture import ScreenCapture
 from .cursor_capture import get_system_cursor
-from .lens import distort, begin_edge_table_cache, end_edge_table_cache
 from .frame_sources import (
-    prepare_background,
-    fetch_cursor_pixmap,
     end_frame_caches,
+    fetch_cursor_pixmap,
+    prepare_background,
 )
+from .lens import begin_edge_table_cache, distort, end_edge_table_cache
 
 __all__ = [
     "ScreenCapture",

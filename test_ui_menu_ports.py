@@ -9,6 +9,7 @@
 - 源码护栏：ports.py 属 Layer0，不得 import QtWidgets、不得 import 任何 slime.*。
 运行：python test_ui_menu_ports.py
 """
+
 import ast
 import os
 import dataclasses
@@ -28,6 +29,8 @@ from slime.ui.menu.ports import (
 )
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -39,6 +42,7 @@ class _FakeCfg:
 
 class _FakeCtx:
     """最小宿主桩：只实现 MenuInput.from_context 会碰到的成员。"""
+
     S = 2.0
     dt_scale = 0.5
     cfg = _FakeCfg()
@@ -60,8 +64,7 @@ def test_menu_input_from_context():
     check(abs(inp.dt_scale - 0.5) < 1e-12, "dt_scale 透传")
     check(inp.origin_x == 10.0 and inp.origin_y == 20.0, "球心窗口坐标")
     # (14-10)/2 = 2, (26-20)/2 = 3
-    check(abs(inp.cursor_mx - 2.0) < 1e-12 and abs(inp.cursor_my - 3.0) < 1e-12,
-          "指针内部坐标公式")
+    check(abs(inp.cursor_mx - 2.0) < 1e-12 and abs(inp.cursor_my - 3.0) < 1e-12, "指针内部坐标公式")
     check(abs(inp.eye_dx - 4.0) < 1e-12, "眼睛半距内部值 = eye_dx_screen/S")
     mx, my = inp.screen_to_internal(18.0, 30.0)
     check(abs(mx - 4.0) < 1e-12 and abs(my - 5.0) < 1e-12, "screen_to_internal 换算")
@@ -78,8 +81,10 @@ def test_font_metrics_measurer():
     fm = QFontMetrics(QFont())
     measurer = FontMetricsMeasurer(fm)
     for text in ("设置", "脚本", "← 返回", "abc 123"):
-        check(abs(measurer.advance_screen(text) - float(fm.horizontalAdvance(text))) < 1e-9,
-              f"测量宽度须与 QFontMetrics 等价：{text}")
+        check(
+            abs(measurer.advance_screen(text) - float(fm.horizontalAdvance(text))) < 1e-9,
+            f"测量宽度须与 QFontMetrics 等价：{text}",
+        )
 
 
 def test_menu_intent_vocabulary():

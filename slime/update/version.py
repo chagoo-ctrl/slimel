@@ -1,4 +1,5 @@
 """语义化版本：core 用 x.y.z；脚本允许 x.y（如 lan_printer_fabric 1.11）。"""
+
 from __future__ import annotations
 
 import re

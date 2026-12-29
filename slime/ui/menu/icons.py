@@ -13,6 +13,7 @@
 SETTINGS、不改 UITheme 字段数；本模块只产出图元**名字**与槽宽，真正画路径在
 menu_paint（它知道 QPainter/S）。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -42,8 +43,7 @@ class IconTheme:
     # SUBMENU 子菜单行的尾随图元
     submenu_trailing: Optional[str] = "chevron_right"
     # 按节点 class_ 取前导图元（优先级高于 back_leading）
-    class_leading: Mapping[str, str] = field(
-        default_factory=lambda: DEFAULT_CLASS_LEADING)
+    class_leading: Mapping[str, str] = field(default_factory=lambda: DEFAULT_CLASS_LEADING)
     # 图元正方形边长（屏幕像素）
     glyph_size_screen: float = 12.0
     # 图元与文字之间的内间距（屏幕像素）
@@ -56,16 +56,14 @@ class IconTheme:
             leading = self.class_leading.get(node.class_)
         if node.kind is MenuKind.BACK and leading is None:
             leading = self.back_leading
-        trailing = (self.submenu_trailing
-                    if node.kind is MenuKind.SUBMENU else None)
+        trailing = self.submenu_trailing if node.kind is MenuKind.SUBMENU else None
         return leading, trailing
 
     def slot_widths_screen(self, node: MenuNode) -> Tuple[float, float]:
         """该行 leading/trailing 应占据的屏幕宽度（图元宽 + 内间距），无图为 0。"""
         lead_name, trail_name = self.glyphs_for(node)
         unit = self.glyph_size_screen + self.glyph_gap_screen
-        return (unit if lead_name else 0.0,
-                unit if trail_name else 0.0)
+        return (unit if lead_name else 0.0, unit if trail_name else 0.0)
 
 
 #: 可选图标主题实例（默认不启用：SlimeMenu.icon_theme 初始为 None）

@@ -543,9 +543,9 @@ Layer2 的 script_host 与 ctx.script_mgr 完成）:
 ```python
 from slime import SETTINGS, get_editable_settings, get_setting_by_id, get_settings_by_category
 
-get_editable_settings(cfg)          # 所有 editable=True 且 visible_if 通过的设置
-get_setting_by_id(8009)             # 按编号查 SettingSpec
-get_settings_by_category("物理")     # 按分类查
+get_editable_settings(cfg)  # 所有 editable=True 且 visible_if 通过的设置
+get_setting_by_id(8009)  # 按编号查 SettingSpec
+get_settings_by_category("物理")  # 按分类查
 ```
 
 ### 7.7 颜色约定
@@ -849,8 +849,10 @@ states.py 在 v0.1.15 起直接 `from .physics import spring`（states 与 physi
 ```python
 class Brain:
     def update(self, ctx, dt):
-        ctx.expression = 'happy'
+        ctx.expression = "happy"
         ctx.desired_vx = ...
+
+
 w.brain = Brain()
 ```
 默认 `brain=None`，零开销。`dt` 是真实秒间隔。brain 只读状态+写 expression/desired_v，不许直接改几何。
@@ -900,12 +902,17 @@ boundary.py、physics.py、shapes.py、lens.py 不依赖 QWidget 实例（physic
 ## 14. 离屏测试方法
 
 ```python
-import os; os.environ["QT_QPA_PLATFORM"] = "offscreen"
+import os
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtWidgets import QApplication
+
 app = QApplication([])
 from slime_ball import SlimeBall
-w = SlimeBall(); w.show()
-w.grab()          # offscreen 下 repaint() 不触发 paintEvent，用 grab()/render()
+
+w = SlimeBall()
+w.show()
+w.grab()  # offscreen 下 repaint() 不触发 paintEvent，用 grab()/render()
 ```
 
 - offscreen 屏幕默认 800×800。
@@ -1061,13 +1068,27 @@ ScriptInstance 的可用性状态（v0.1.12 起拆分，勿再混用）：
 - **入口放宽**：tool 型有 `on_action` 即可无 `run`；brain 仍必须有 `update`。
 - **后台执行**：`ScriptManager` 持有 4 线程的 `ThreadPoolExecutor`，
   `invoke_action()` 把 `on_action` 丢进 daemon 线程，脚本只写同步业务、不碰 Qt。
+- **线程守卫（AUD2-4 / AUD1-7）**：动作 worker 线程在任务期间被
+  `thread_guard.mark_action_worker()` 标记；主线程专属 UI 入口
+  （`ctx.set_busy`、`ctx.menu.*` 变更类方法）经 `assert_main_thread` 守卫，
+  在动作 worker 线程越线调用抛 `ThreadAccessError`（记 error 日志，消息含入口名
+  与 `ctx.call_on_main` 提示）。交给后台回调的 ctx 是 `thread_guard.GuardedCtx`
+  透明包装：`menu` 返回受守卫的菜单代理，`request_table`/`request_input`/
+  `request_script_menu_refresh` 作为允许的 worker 接缝不拦截。主线程与普通
+  其它线程（含 `on_message` 的 HTTP 线程）不打 worker 标记，守卫不误伤。
+- **主线程投递**：`SlimeBall.call_on_main(fn)` 在主线程同步执行、后台线程经
+  `callOnMain = Signal(object)` 排队到主线程槽 `_run_on_main`（异常隔离只记日志）。
 - **防重入**：`ScriptInstance.running_actions` 记录运行中的 action_id；
   `_normalize_actions()` 给运行中项加 `⏳（运行中）` 并置 `enabled=False`，
   重复触发直接忽略。
 - **线程安全刷新**：worker 线程不能直接重建 QMenu。`SlimeBall.scriptMenuDirty`
   是 Qt 信号（AutoConnection 跨线程自动排队到主线程），连接到
-  `_refresh_menu_keep_page`；worker 经 `ctx.request_script_menu_refresh()` →
+  `_refresh_menu_keep_page`； worker 经 `ctx.request_script_menu_refresh()` →
   `manager._request_menu_refresh()` → emit，动作开始/结束各触发一次。
+- **卸载排空（AUD2-11）**：`unload_script` 在跑 `on_disable` / 自启 stop 钩子前
+  先 `_drain_running_actions()` 等该脚本 `running_actions` 清空（超时
+  `ACTION_DRAIN_TIMEOUT=5.0s`，告警继续，不卡死主线程；自 worker 线程调用跳过
+  等待避免死锁）；`reload_one` 经 `unload_script` 同样排空。
 - **禁用项**：`SlimeMenu.handle_click` 对回调为 `None` 的项点击无反应且不关闭。
 - `get_menu_items()` 输出 `custom_menu/running`；`SlimeBall._build_script_menu_items`
   对 custom_menu 项生成 `("submenu", _build_action_items(sid))`，动作回调
@@ -1102,8 +1123,9 @@ ScriptInstance 的可用性状态（v0.1.12 起拆分，勿再混用）：
   确认时 `read_values()` 按列 kind（str 只读 / int / float 可编辑）转型并校验，
   非法数值 QMessageBox 提示且不关闭；最后无论确认/取消/异常都 `event.set()` 放行。
 - 返回约定：确认→编辑后的 `list[dict]`（数值列已转型），取消→`None`。
-- 该能力与 17.8 的 `scriptMenuDirty` 同属跨线程范式；新增其它「worker 请求主线程」
-  交互时复用同一 Signal+Event 模式，不要在 worker 里直接操作控件。
+- 该能力与 17.8 的 `scriptMenuDirty` 同属跨线程范式；无返回值的一次性主线程回调
+  直接用 `SlimeBall.call_on_main(fn)`（`callOnMain` 信号 + `_run_on_main` 槽），
+  需要请求-应答（取返回值）时复用同一 Signal+Event 模式，不要在 worker 里直接操作控件。
 
 ### 17.11 测试
 

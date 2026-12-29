@@ -11,15 +11,16 @@ toggle_dot，以及独立于大身体外边缘的 **slime 迷你史莱姆**（�
 注册表 :data:`GLYPHS` 供未来按名字取图元（主题可声明 leading/trailing 图元名），
 ``build_glyph(name, rect, **params)`` 是统一入口；未知名抛 KeyError。
 """
+
 from __future__ import annotations
 
 import math
 from typing import Callable, Dict
 
-from PySide6.QtCore import Qt, QRectF
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QPainterPath
 
-from .primitives import (prim_circle_path, squircle_path, polygon_path)
+from .primitives import polygon_path, prim_circle_path, squircle_path
 
 GlyphFn = Callable[..., QPainterPath]
 
@@ -42,32 +43,27 @@ def glyph_ring(rect: QRectF, thickness_ratio: float = 0.28) -> QPainterPath:
     outer = prim_circle_path(cx, cy, u, segments=40)
     inner = prim_circle_path(cx, cy, u * (1.0 - t), segments=40)
     outer.addPath(inner)
-    outer.setFillRule(Qt.OddEvenFill)
+    outer.setFillRule(Qt.FillRule.OddEvenFill)
     return outer
 
 
 def glyph_squircle(rect: QRectF, n: float = 4.0) -> QPainterPath:
     """超椭圆方糖（n=4 为菜单同款 squircle）。"""
     cx, cy, _ = _metrics(rect)
-    return squircle_path(cx, cy, rect.width() / 2.0, rect.height() / 2.0,
-                         n=n, seg_per_side=12)
+    return squircle_path(cx, cy, rect.width() / 2.0, rect.height() / 2.0, n=n, seg_per_side=12)
 
 
 def glyph_check(rect: QRectF) -> QPainterPath:
     """对勾 ✓（开放折线，调用方用圆角笔 stroke）。"""
     x0, y0, w, h = rect.left(), rect.top(), rect.width(), rect.height()
-    pts = [(x0 + w * 0.22, y0 + h * 0.54),
-           (x0 + w * 0.42, y0 + h * 0.72),
-           (x0 + w * 0.80, y0 + h * 0.28)]
+    pts = [(x0 + w * 0.22, y0 + h * 0.54), (x0 + w * 0.42, y0 + h * 0.72), (x0 + w * 0.80, y0 + h * 0.28)]
     return polygon_path(pts, close=False)
 
 
 def glyph_chevron_right(rect: QRectF) -> QPainterPath:
     """右尖括号 ›（开放两段折线）。"""
     x0, y0, w, h = rect.left(), rect.top(), rect.width(), rect.height()
-    pts = [(x0 + w * 0.32, y0 + h * 0.24),
-           (x0 + w * 0.68, y0 + h * 0.50),
-           (x0 + w * 0.32, y0 + h * 0.76)]
+    pts = [(x0 + w * 0.32, y0 + h * 0.24), (x0 + w * 0.68, y0 + h * 0.50), (x0 + w * 0.32, y0 + h * 0.76)]
     return polygon_path(pts, close=False)
 
 
@@ -93,9 +89,9 @@ def glyph_toggle_dot(rect: QRectF, ratio: float = 0.42) -> QPainterPath:
     return glyph_disc(rect, ratio=ratio)
 
 
-def glyph_slime(rect: QRectF, plumpness: float = 0.35,
-                bump_width: float = 0.5, roundness: float = 2.0,
-                segments: int = 64) -> QPainterPath:
+def glyph_slime(
+    rect: QRectF, plumpness: float = 0.35, bump_width: float = 0.5, roundness: float = 2.0, segments: int = 64
+) -> QPainterPath:
     """迷你史莱姆剪影（单条闭合路径，独立于大身体 build_body_path）。
 
     在超椭圆（``roundness``=2 即圆）轮廓上，朝正上方叠加一个高斯凸起，

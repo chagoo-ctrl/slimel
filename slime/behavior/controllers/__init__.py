@@ -5,9 +5,10 @@
 
 二者互斥（由 BehaviorHost 统一仲裁）；只写意图/状态字段，不直接渲染。
 """
+
 from __future__ import annotations
 
-from .demo import Demo, SEQUENCE
+from .demo import SEQUENCE, Demo
 from .wander import WanderController
 
 __all__ = ["Demo", "SEQUENCE", "WanderController"]

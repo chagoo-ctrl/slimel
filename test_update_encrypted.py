@@ -1,4 +1,5 @@
 """加密包安装测试：与服务器 crypto_tool.py 的 SLIMEENC1 格式互通。"""
+
 from __future__ import annotations
 
 import hashlib
@@ -22,8 +23,7 @@ MAGIC = b"SLIMEENC1"
 
 def _encrypt(data: bytes, password: str) -> bytes:
     salt, nonce = os.urandom(16), os.urandom(12)
-    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
-                     iterations=600_000).derive(password.encode())
+    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=600_000).derive(password.encode())
     return MAGIC + salt + nonce + AESGCM(key).encrypt(nonce, data, MAGIC)
 
 
@@ -89,12 +89,21 @@ def main() -> int:
     plain_bytes = plain.read_bytes()
     enc_bytes = _encrypt(plain_bytes, "test-pass")
     manifest = {
-        "schema": 1, "channel": "stable", "generated_at": "2026-12-10T00:00:00+08:00",
-        "core": {"id": "core", "version": "0.1.33",
-                 "url": "https://sagehuang.com/software/slime/slime_versions/slime-0.1.33.zip.enc",
-                 "sha256": hashlib.sha256(enc_bytes).hexdigest(), "size": len(enc_bytes),
-                 "plain_sha256": hashlib.sha256(plain_bytes).hexdigest(), "plain_size": len(plain_bytes),
-                 "encrypted": True, "package_format": "aes-gcm-v1", "restart": "core"},
+        "schema": 1,
+        "channel": "stable",
+        "generated_at": "2026-12-10T00:00:00+08:00",
+        "core": {
+            "id": "core",
+            "version": "0.1.33",
+            "url": "https://sagehuang.com/software/slime/slime_versions/slime-0.1.33.zip.enc",
+            "sha256": hashlib.sha256(enc_bytes).hexdigest(),
+            "size": len(enc_bytes),
+            "plain_sha256": hashlib.sha256(plain_bytes).hexdigest(),
+            "plain_size": len(plain_bytes),
+            "encrypted": True,
+            "package_format": "aes-gcm-v1",
+            "restart": "core",
+        },
         "scripts": [],
     }
     manifest_bytes = json.dumps(manifest).encode()
@@ -103,8 +112,13 @@ def main() -> int:
         url = req.full_url if hasattr(req, "full_url") else str(req)
         return _Resp(manifest_bytes if "manifest.json" in url else enc_bytes)
 
-    engine = UpdateEngine(root, "https://sagehuang.com/software/slime/update/manifest.json",
-                          password="test-pass", host=_Host(), current_version="0.1.32")
+    engine = UpdateEngine(
+        root,
+        "https://sagehuang.com/software/slime/update/manifest.json",
+        password="test-pass",
+        host=_Host(),
+        current_version="0.1.32",
+    )
     with patch.object(urllib.request, "urlopen", side_effect=fake):
         result = engine.install(engine.check())
     check("加密包安装成功", result.get("ok") is True, result)
@@ -113,8 +127,9 @@ def main() -> int:
 
     shutil.rmtree(tmp, ignore_errors=True)
     print("\n===== 加密包测试：%d 通过 / %d 失败 =====" % (3 - len(failures), len(failures)))
-    return 1 if failures else 0
+    assert not failures, failures
+    return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def test_test_update_encrypted():
+    main()

@@ -16,6 +16,7 @@
 - host 不长期持有 ctx：菜单条目在 ``build_*`` 时用闭包绑定当次 ctx，安装器的
   信号槽同样以闭包携带 ctx，避免与主窗口形成双向引用。
 """
+
 from __future__ import annotations
 
 import logging
@@ -24,12 +25,13 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING, Callable, List, Optional, Tuple
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer
 
 from .script.installer import PipInstaller
 
 if TYPE_CHECKING:  # 运行时不导入，仅供类型注解（与 menu_builder 同范式）
     from slime_ball import SlimeBall
+
     from .config import SlimeConfig
 
 _logger = logging.getLogger(__name__)
@@ -66,8 +68,7 @@ class ScriptMenuHost:
         ``_build_menu`` 走同一份组装、不产生两套 root。
     """
 
-    def __init__(self, cfg: "SlimeConfig",
-                 build_root_items: Callable[[], List[MenuItem]]) -> None:
+    def __init__(self, cfg: "SlimeConfig", build_root_items: Callable[[], List[MenuItem]]) -> None:
         self.cfg = cfg
         self._build_root_items = build_root_items
         # 缺依赖自动安装：当前安装器 / 正在安装的脚本 / 滚动输出缓冲
@@ -77,6 +78,9 @@ class ScriptMenuHost:
         # installer 信号槽闭包（携带当次 ctx）；finished 时按同一引用 disconnect
         self._line_slot: Optional[Callable[[str], None]] = None
         self._finished_slot: Optional[Callable[[bool, str], None]] = None
+        # 安装成功后「停留片刻再返回」的单次定时器（AUD2-8）：保存引用防 GC，
+        # ctx 为 QObject 时挂为其子对象，ctx 销毁时一并作废。
+        self._hold_timer: Optional[QTimer] = None
 
     # ------------------------------------------------------------------
     # 菜单条目构建
@@ -87,8 +91,9 @@ class ScriptMenuHost:
         for item in ctx.script_mgr.get_menu_items():
             sid = item["script_id"]
             label = item["label"]
+            cb: object = None  # 回调可为 Callable 或 ("submenu", ...) 元组
             if item["broken"]:
-                if (self.cfg.script_install_enabled and item.get("missing_deps")):
+                if self.cfg.script_install_enabled and item.get("missing_deps"):
                     # 缺依赖：点击进入「是否自动安装」确认页
                     cb = lambda x=sid: self.open_install_confirm(ctx, x)
                 else:
@@ -105,9 +110,13 @@ class ScriptMenuHost:
                 # 普通 tool：点击执行一次入口函数
                 cb = lambda x=sid: self.run_script(ctx, x)
             items.append((label, cb))
+        blocked = getattr(ctx.script_mgr, "blocked_scripts", None) or []
+        if blocked:
+            names = "、".join(sid for sid, _ in blocked[:3])
+            more = f" 等 {len(blocked)} 个" if len(blocked) > 3 else ""
+            items.append((f"⚠ 第三方脚本已禁用：{names}{more}（设置→允许第三方脚本）", None))
         items.append(("— 刷新脚本列表", ctx._reload_scripts))
-        items.append(("— 打开脚本目录",
-                      lambda: open_script_dir(ctx.script_mgr.script_dir)))
+        items.append(("— 打开脚本目录", lambda: open_script_dir(ctx.script_mgr.script_dir)))
         return items
 
     def build_action_items(self, ctx: "SlimeBall", script_id: str) -> List[MenuItem]:
@@ -125,8 +134,7 @@ class ScriptMenuHost:
     # ------------------------------------------------------------------
     # 菜单回调
     # ------------------------------------------------------------------
-    def script_action(self, ctx: "SlimeBall", script_id: str,
-                      action_id: str) -> bool:
+    def script_action(self, ctx: "SlimeBall", script_id: str, action_id: str) -> bool:
         """菜单回调：后台执行脚本自定义动作，保持在任务页并即时刷新状态。"""
         accepted = ctx.script_mgr.invoke_action(script_id, action_id, ctx)
         if accepted:
@@ -141,8 +149,7 @@ class ScriptMenuHost:
         """菜单回调：执行一次 tool 型脚本。"""
         if not ctx.script_mgr.run_tool(script_id, ctx):
             inst = ctx.script_mgr.get_script(script_id)
-            _logger.warning("脚本 %s 运行失败：%s", script_id,
-                            inst.last_error if inst else "脚本不存在")
+            _logger.warning("脚本 %s 运行失败：%s", script_id, inst.last_error if inst else "脚本不存在")
 
     def toggle_script(self, ctx: "SlimeBall", script_id: str) -> bool:
         """菜单回调：切换 brain 型脚本启用状态，原地刷新 ✓/○ 标记。
@@ -180,7 +187,7 @@ class ScriptMenuHost:
             ("将调用 pip 安装上述依赖", None),
             ("", None),
             ("✓ 是，开始安装", lambda x=script_id: self.start_install(ctx, x)),
-            ("✗ 否，返回", ('back',)),
+            ("✗ 否，返回", ("back",)),
         ]
         ctx.menu.goto_page(f"安装依赖·{inst.name}", items, add_back=False)
         return True
@@ -208,11 +215,9 @@ class ScriptMenuHost:
         # 切到只读忙碌页（无返回项、禁悬停/点击），并启动边缘行波
         ctx.set_busy(True)
         ctx.menu.set_busy(True)
-        self.render_install_page(ctx, [f"正在安装：{' '.join(installer.requirements)}",
-                                       "启动 pip…"])
+        self.render_install_page(ctx, [f"正在安装：{' '.join(installer.requirements)}", "启动 pip…"])
         installer.start()
-        _logger.info("[script:%s] 开始自动安装依赖：%s",
-                     script_id, installer.requirements)
+        _logger.info("[script:%s] 开始自动安装依赖：%s", script_id, installer.requirements)
         return True
 
     def on_install_line(self, ctx: "SlimeBall", text: str) -> None:
@@ -235,14 +240,13 @@ class ScriptMenuHost:
             self._installer.cancel()
             _logger.info("[script:%s] 用户取消依赖安装", self._install_sid)
 
-    def on_install_finished(self, ctx: "SlimeBall", ok: bool,
-                            message: str) -> None:
+    def on_install_finished(self, ctx: "SlimeBall", ok: bool, message: str) -> None:
         """pip 结束回调（主线程）：退出忙碌态，成功重载脚本，失败给返回入口。"""
         sid = self._install_sid
         installer = self._installer
         self._installer = None
         self._install_sid = None
-        ctx.set_busy(False)          # 边缘波缓出
+        ctx.set_busy(False)  # 边缘波缓出
         ctx.menu.set_busy(False)
         if installer is not None:
             try:
@@ -265,36 +269,65 @@ class ScriptMenuHost:
             ctx.menu.replace_root(self._build_root_items())
             if new_inst is None:
                 # 脚本目录已被移除等极端情况
-                ctx.menu.goto_page("安装结果", [
-                    ("⚠ 依赖已装，但未找到该脚本", None),
-                    ("可「刷新脚本列表」", None),
-                    ("← 返回", ('back',))], add_back=False)
+                ctx.menu.goto_page(
+                    "安装结果",
+                    [("⚠ 依赖已装，但未找到该脚本", None), ("可「刷新脚本列表」", None), ("← 返回", ("back",))],
+                    add_back=False,
+                )
             elif not new_inst.broken:
                 # 干净恢复：成功页停留片刻后自动返回「脚本」页
-                ctx.menu.goto_page("安装结果",
-                                    [("✓ 安装完成，脚本已加载", None)],
-                                    add_back=False)
+                ctx.menu.goto_page("安装结果", [("✓ 安装完成，脚本已加载", None)], add_back=False)
                 hold = max(0.0, float(self.cfg.install_success_hold)) * 1000
-                QTimer.singleShot(int(hold), lambda: self.back_to_script_page(ctx))
+                self._schedule_back_to_script(ctx, hold)
             elif new_inst.missing_deps:
-                ctx.menu.goto_page("安装结果", [
-                    ("✗ 仍缺少：" + "、".join(new_inst.missing_deps), None),
-                    ("请检查 pip 输出后刷新", None),
-                    ("← 返回", ('back',))], add_back=False)
+                ctx.menu.goto_page(
+                    "安装结果",
+                    [
+                        ("✗ 仍缺少：" + "、".join(new_inst.missing_deps), None),
+                        ("请检查 pip 输出后刷新", None),
+                        ("← 返回", ("back",)),
+                    ],
+                    add_back=False,
+                )
             else:
-                ctx.menu.goto_page("安装结果", [
-                    ("⚠ 已安装但脚本仍异常", None),
-                    (new_inst.last_error or "", None),
-                    ("← 返回", ('back',))], add_back=False)
+                ctx.menu.goto_page(
+                    "安装结果",
+                    [("⚠ 已安装但脚本仍异常", None), (new_inst.last_error or "", None), ("← 返回", ("back",))],
+                    add_back=False,
+                )
         else:
             # 失败/取消：未刷新根，栈仍是 脚本/安装依赖，原地换成结果页即可
             tail = self._install_lines[-3:]
             result: List[MenuItem] = [("✗ " + message, None)]
             result += [(ln, None) for ln in tail]
-            result.append(("← 返回", ('back',)))
+            result.append(("← 返回", ("back",)))
             ctx.menu.replace_page("安装结果", result, add_back=False)
 
+    def _schedule_back_to_script(self, ctx: "SlimeBall", hold_ms: float) -> None:
+        """绑定 receiver 的单次定时器（AUD2-8）：不再用无 receiver 的
+        ``QTimer.singleShot``（窗口销毁后回调仍可能碰已删对象）。
+
+        ``ctx`` 是 QObject 时挂为其子对象，随 ctx 销毁一并作废；同时由
+        ``self._hold_timer`` 保存引用防 GC。重复进入时先停掉上一个未触发的定时器。
+        """
+        if self._hold_timer is not None:
+            self._hold_timer.stop()
+        parent = ctx if isinstance(ctx, QObject) else None
+        timer = QTimer(parent)
+        timer.setSingleShot(True)
+        timer.timeout.connect(lambda: self.back_to_script_page(ctx))
+        self._hold_timer = timer
+        timer.start(max(0, int(hold_ms)))
+
     def back_to_script_page(self, ctx: "SlimeBall") -> None:
-        """成功停留后：弹出结果页回到「脚本」子页面（栈结构：根/脚本/结果）。"""
-        # 结果页是栈顶，弹掉；若上层不是脚本页则安全退到根
+        """成功停留后：弹出结果页回到「脚本」子页面（栈结构：根/脚本/结果）。
+
+        仅当栈顶仍是「安装结果」页才 pop：hold 期间用户已翻到别的页面时不误 pop。
+        """
+        menu_model = getattr(ctx.menu, "model", None)
+        if menu_model is not None and menu_model.stack:
+            top_title = menu_model.stack[-1][0]
+            if top_title != "安装结果":
+                _logger.debug("安装结果停留期间用户已翻页（栈顶 %r），不自动 pop", top_title)
+                return
         ctx.menu.pop_page()

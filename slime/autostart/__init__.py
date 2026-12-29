@@ -10,6 +10,7 @@
 脚本侧规范见 ``slime/script/SCRIPT_GUIDE.md``；声明解析在
 ``slime/script/autostart_decl.py``（脚本引擎侧），本包不 import ``slime.script``。
 """
+
 from .boot import SystemBootManager
 from .host import AutostartHost
 from .state import AutostartStateStore

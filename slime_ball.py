@@ -17,45 +17,48 @@
     - 交互设置：修改/序列化 self.cfg（SlimeConfig dataclass）即可。
 依赖: pip install PySide6
 """
+
+import logging
 import os
 import sys
 import time
-import logging
 from pathlib import Path
+
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QCursor, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
-from PySide6.QtCore import (Qt, QTimer, QPointF, QPoint, Signal)
-from PySide6.QtGui import QPainter, QCursor
+
 from slime import SlimeConfig, __version__
+from slime.autostart import AutostartHost
+from slime.behavior import BehaviorHost
+from slime.behavior.body.path import begin_body_path_cache
+from slime.boundary import ScreenBoundary
 from slime.config.persist import apply_prefs, load_prefs, prefs_path, toggle_bool_pref
-from slime.panels.panel_protocol import PanelProtocol
+from slime.containers import EyeState, FrameCache, IntentFields, KinematicState, LegacyFields, MembraneState
+from slime.containers.menu_snapshot import clear as clear_menu_snapshot
+from slime.input_router import MouseVelocityTracker, PressAction, hit_body, route_move, route_press, route_release
+from slime.logging_setup import enable_faulthandler, install_excepthooks, setup_logging
 from slime.panels.form_controller import FormController
 from slime.panels.form_view import FormView
-from slime.physics import REF_DT
-from slime.boundary import ScreenBoundary
+from slime.panels.panel_protocol import PanelProtocol
 from slime.particles import ParticleSystem
+from slime.physics import REF_DT
 from slime.render.compositor import SlimeRenderer
-from slime.states import reset_kinematics, IDLE, STICK
-from slime.behavior.body.path import begin_body_path_cache
-from slime.input_router import (MouseVelocityTracker, hit_body, route_press,
-                                 route_move, route_release, PressAction)
-from slime.vision.capture import ScreenCapture
-from slime.vision.lens import begin_edge_table_cache
-from slime.vision.frame_sources import (prepare_background, fetch_cursor_pixmap,
-                                 end_frame_caches)
-from slime.containers import (FrameCache, EyeState, MembraneState,
-                                IntentFields, KinematicState, LegacyFields)
-from slime.containers.menu_snapshot import clear as clear_menu_snapshot
-from slime.ui.menu.view import SlimeMenu
-from slime.ui.menu.builder import build_settings_submenu, cycle_text_theme
-from slime.behavior import BehaviorHost
-from slime.script import ScriptManager
-from slime.script_host import ScriptMenuHost
-from slime.autostart import AutostartHost
 from slime.runtime.control import ControlServer
 from slime.runtime.instance_state import InstanceState
-from slime.runtime.single_instance import SingleInstanceGuard
 from slime.runtime.ipc import ControlClient, ControlError
+from slime.runtime.single_instance import SingleInstanceGuard
+from slime.script import ScriptManager
+from slime.script.thread_guard import assert_main_thread, is_main_thread
+from slime.script_host import ScriptMenuHost
+from slime.states import IDLE, STICK, reset_kinematics
+from slime.ui.menu.builder import build_settings_submenu, cycle_text_theme
+from slime.ui.menu.view import SlimeMenu
 from slime.update.service import UpdateService
+from slime.vision.capture import ScreenCapture
+from slime.vision.frame_sources import end_frame_caches, fetch_cursor_pixmap, prepare_background
+from slime.vision.lens import begin_edge_table_cache
+
 # 脚本系统目录：脚本包放在 scripts/，运行期配置与编号状态放在 script_configs/
 _SCRIPT_PKG_DIR = Path(__file__).parent / "slime" / "script"
 _SCRIPTS_DIR = _SCRIPT_PKG_DIR / "scripts"
@@ -63,11 +66,14 @@ _SCRIPT_CONFIG_DIR = _SCRIPT_PKG_DIR / "script_configs"
 
 _logger = logging.getLogger(__name__)
 
+
 class SlimeBall(LegacyFields, QWidget):
     # 脚本后台任务线程请求在主线程刷新「脚本」任务菜单（跨线程，AutoConnection 排队）
     scriptMenuDirty = Signal()
     # 脚本后台任务线程请求在主线程弹出「可编辑表格确认框」（载荷 _TablePrompt）
     scriptTablePrompt = Signal(object)
+    # 脚本后台任务线程请求在主线程执行一段无参回调（载荷 callable，AUD2-4）
+    callOnMain = Signal(object)
 
     def __init__(self, config=None, guard=None):
         super().__init__()
@@ -83,10 +89,9 @@ class SlimeBall(LegacyFields, QWidget):
         self.version = __version__
         self.guard = guard
         self.control = None
-        self.setWindowFlags(
-            Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
-        )
-        self.setAttribute(Qt.WA_TranslucentBackground)
+        self._shutdown_done = False  # 统一退出收尾只执行一次（AUD2-2）
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.resize(self.cfg.win_size, self.cfg.win_size)
         self._init_geometry()
         self._init_membrane_state()
@@ -115,6 +120,8 @@ class SlimeBall(LegacyFields, QWidget):
         # 后台脚本请求弹「可编辑表格确认框」，回主线程模态执行
         # 后台线程弹表格：信号排队到主线程，槽在 FormController（接缝①：信号留主窗口）
         self.scriptTablePrompt.connect(self.form_controller.on_table_prompt)
+        # 后台脚本请求在主线程执行回调（AutoConnection 跨线程自动排队到主线程）
+        self.callOnMain.connect(self._run_on_main)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._frame)
         self.timer.start(self.cfg.frame_interval_ms)
@@ -128,12 +135,16 @@ class SlimeBall(LegacyFields, QWidget):
         self.control = ControlServer(self._install_root.name, self._handle_control, self)
         self.control.start()
         if self.guard is not None:
-            self.guard.write_state(InstanceState(
-                pid=os.getpid(), version=self.version,
-                control_address=self.control.address,
-                control_token=self.control.token,
-                install_dir=str(self._install_root),
-            ))
+            self.guard.write_state(
+                InstanceState(
+                    pid=os.getpid(),
+                    version=self.version,
+                    control_address=self.control.address,
+                    control_token=self.control.token,
+                    install_dir=str(self._install_root),
+                )
+            )
+
     # ---------- 初始化 ----------
 
     def _init_geometry(self):
@@ -153,9 +164,9 @@ class SlimeBall(LegacyFields, QWidget):
         self.pupil_dist = c.pupil_dist_screen / self.S
         self.wake_cap = c.wake_cap_screen / self.S
         # boundary 在 _init_modules 中创建；改 radius 后重建几何时同步其半径
-        if hasattr(self, 'boundary'):
+        if hasattr(self, "boundary"):
             self.boundary.R = float(c.radius_screen)
-            if hasattr(self, 'screen_geo'):
+            if hasattr(self, "screen_geo"):
                 self.boundary.update_geometry(self.screen_geo)
 
     def _init_membrane_state(self):
@@ -163,8 +174,7 @@ class SlimeBall(LegacyFields, QWidget):
         self.membrane = MembraneState()
         self.membrane.initialize(self.cx, self.cy, QPointF)
         self.eyes = EyeState()  # 簇4.2 眼睛（eye 独写，旧名经 property 兼容）
-        self.eyes.initialize(self.cx, self.cy - self.cfg.eye_y_offset_screen / self.S,
-                             self.cfg.eye_dx_screen / self.S)
+        self.eyes.initialize(self.cx, self.cy - self.cfg.eye_y_offset_screen / self.S, self.cfg.eye_dx_screen / self.S)
 
     def _init_body_state(self):
         # 簇 4.5 KinematicState（states 为主 + 多模块共享写，已收编；旧名经 mixin 兼容）
@@ -181,21 +191,28 @@ class SlimeBall(LegacyFields, QWidget):
         self.screen_geo = QApplication.primaryScreen().availableGeometry()
         self.boundary = ScreenBoundary(self.screen_geo, self.cfg.radius_screen)
         self.particles = ParticleSystem(
-            self.cfg.particle_colors, self.cfg.particle_drag,
+            self.cfg.particle_colors,
+            self.cfg.particle_drag,
             self.cfg.particle_min_speed_ratio,
-            self.cfg.particle_life_min, self.cfg.particle_life_max,
-            self.cfg.particle_alpha_max, self.cfg.particle_sizes)
+            self.cfg.particle_life_min,
+            self.cfg.particle_life_max,
+            self.cfg.particle_alpha_max,
+            self.cfg.particle_sizes,
+        )
         self.renderer = SlimeRenderer(self.cfg)
         # 屏幕抓帧（真背景折射）；offscreen 或 mode='off' 时不抓
-        self.capture = ScreenCapture(
-            self, self.cfg.capture_interval_ms, self.cfg.capture_mode)
+        self.capture = ScreenCapture(self, self.cfg.capture_interval_ms, self.cfg.capture_mode)
         # 背景折射 / 光标倒影已收进 self.frames（阶段 4.1，@property 兼容旧名）
         self._cursor_pos = QCursor.pos()
         self._last_cursor_fetch = 0.0
         # 脚本系统：总调度器 + 脚本配置访问入口（脚本内通过 ctx.script_cfg 使用）
         # 此处只构造对象，真正 load_all 在 __init__ 末尾、全部 ctx 字段就绪后进行
         self.script_mgr = ScriptManager(
-            self.cfg, script_dir=_SCRIPTS_DIR, config_dir=_SCRIPT_CONFIG_DIR)
+            self.cfg,
+            script_dir=_SCRIPTS_DIR,
+            config_dir=_SCRIPT_CONFIG_DIR,
+            allow_third_party=bool(getattr(self.cfg, "allow_third_party_scripts", False)),
+        )
         self.script_cfg = self.script_mgr.config_store
         # 更新服务只读脚本状态、启动 helper；不在 UI 线程里做下载/替换
         self.update_service = UpdateService(self, parent=self)
@@ -232,8 +249,8 @@ class SlimeBall(LegacyFields, QWidget):
         """构造根菜单条目（设置 / 脚本 / 退出），供全量构建与页面保持式刷新复用。
         「设置」是主体子菜单（menu_builder），「脚本」是脚本宿主接线，二者分开。"""
         return [
-            ("设置", ('submenu', build_settings_submenu(self))),
-            ("脚本", ('submenu', self.script_host.build_script_menu(self))),
+            ("设置", ("submenu", build_settings_submenu(self))),
+            ("脚本", ("submenu", self.script_host.build_script_menu(self))),
             ("退出", QApplication.quit),
         ]
 
@@ -255,8 +272,7 @@ class SlimeBall(LegacyFields, QWidget):
 
         0.1.34 起写 ``user_prefs.json``，重启后保持；同时启停抓屏，
         关掉折射后不再每 100ms 抓一次屏幕。"""
-        self.cfg.refract_enabled = toggle_bool_pref(
-            self._prefs_path, "refract_enabled", self.cfg.refract_enabled)
+        self.cfg.refract_enabled = toggle_bool_pref(self._prefs_path, "refract_enabled", self.cfg.refract_enabled)
         self._apply_capture_state()
         self._refresh_menu_keep_page()
         return True
@@ -266,8 +282,7 @@ class SlimeBall(LegacyFields, QWidget):
 
         折射关闭或抓屏模式为 off 时停抓屏并清空球后背景帧；重新打开时再启动。
         """
-        want = bool(getattr(self.cfg, "refract_enabled", True)) and \
-            self.cfg.capture_mode != "off"
+        want = bool(getattr(self.cfg, "refract_enabled", True)) and self.cfg.capture_mode != "off"
         if want:
             self.capture.start()
             return
@@ -304,6 +319,7 @@ class SlimeBall(LegacyFields, QWidget):
             return {"ok": inst is not None, "script_id": sid}
         if action == "stop":
             from PySide6.QtCore import QTimer
+
             QTimer.singleShot(0, QApplication.quit)
             return {"ok": True}
         return {"ok": False, "error": "UNKNOWN_ACTION", "action": action}
@@ -312,7 +328,7 @@ class SlimeBall(LegacyFields, QWidget):
         """（重新）构建右键菜单。结构变化（初始化/刷新脚本列表）时使用，回到根页面。"""
         self.menu.clear()
         for label, cb in self._root_menu_items():
-            if isinstance(cb, tuple) and cb[0] == 'submenu':
+            if isinstance(cb, tuple) and cb[0] == "submenu":
                 self.menu.add_submenu(label, cb[1])
             else:
                 self.menu.add_item(label, cb)
@@ -336,12 +352,15 @@ class SlimeBall(LegacyFields, QWidget):
     @property
     def _form_req(self):
         return self.form_controller.req
+
     @property
     def _form_editor(self):
         return self.form_controller.editor
+
     @property
     def _form_closing_panel(self):
         return self.form_controller.closing_panel
+
     @property
     def _form_opened_without_menu(self):
         return self.form_controller.opened_without_menu
@@ -368,8 +387,7 @@ class SlimeBall(LegacyFields, QWidget):
     def _place_bottom_right(self):
         g = self.screen_geo
         m = int(self.cfg.init_margin_screen)
-        self.move(g.width() - self.width() - m,
-                  g.height() - self.height() - m)
+        self.move(g.width() - self.width() - m, g.height() - self.height() - m)
 
     # ---------- 给模块用的小工具 ----------
 
@@ -425,14 +443,16 @@ class SlimeBall(LegacyFields, QWidget):
         self.squash = self.cfg.stick_impact_squash
         self.squash_v = 0.0
         self.stretch_amt = 0.0
-        self.particles.emit(self.cx, self.cy,
-                             self.cfg.stick_particle_count,
-                             self.cfg.stick_particle_speed)
+        self.particles.emit(self.cx, self.cy, self.cfg.stick_particle_count, self.cfg.stick_particle_speed)
 
     # ---------- 鼠标事件 ----------
 
     def set_busy(self, flag):
-        """开关忙碌态：委托行为层设置边缘行波目标强度（方法名保留，安装流程调用）。"""
+        """开关忙碌态：委托行为层设置边缘行波目标强度（方法名保留，安装流程调用）。
+
+        主线程专属入口：脚本动作 worker 线程越线调用抛 ``ThreadAccessError``（AUD2-4）。
+        """
+        assert_main_thread("ctx.set_busy")
         self.behavior.set_busy_target(flag)
 
     def _update_screen_geo(self, gpos):
@@ -455,10 +475,9 @@ class SlimeBall(LegacyFields, QWidget):
         if result.action == PressAction.IGNORE:
             e.ignore()
         elif result.action == PressAction.GRAB:
-            lx, ly = result.grab_local
+            lx, ly = result.grab_local  # type: ignore[misc]  # 动态迭代/生成器
             self.add_ripple(lx, ly)
-            self.particles.emit(lx, ly, self.cfg.click_particle_count,
-                                 self.cfg.click_particle_speed)
+            self.particles.emit(lx, ly, self.cfg.click_particle_count, self.cfg.click_particle_speed)
 
     def mouseMoveEvent(self, e):
         # 仅短按拖动阶段直接移窗（目标点由 router 算）；长按悬挂在状态机里跟随
@@ -486,6 +505,9 @@ class SlimeBall(LegacyFields, QWidget):
         self.dt_scale = max(0.001, self.dt / REF_DT)
         self._tick()
         self._tick_pending = True
+        # 脚本配置定期落盘（AUD2-3）：store.set() 只标脏，这里按 store 自带 1s
+        # 防抖 flush（脏集为空直接返回）。原先只有 closeEvent 落盘，走 quit 或崩溃会丢设置。
+        self.script_mgr.config_store.flush()
         self.update()
 
     def _tick(self):
@@ -524,7 +546,7 @@ class SlimeBall(LegacyFields, QWidget):
         # paintEvent 只管 QPainter 生命周期与缓存释放；内部画布逐层绘制、
         # 放大 blit、面板文字叠加的显式序列收在 renderer.render_frame（DEV §10.2）
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         try:
             self.renderer.render_frame(self, painter)
         finally:
@@ -533,19 +555,34 @@ class SlimeBall(LegacyFields, QWidget):
             # 避免异常时缓存残留到下一帧导致形状错位
             end_frame_caches(self)
 
-    def closeEvent(self, e):
+    def shutdown(self) -> None:
+        """统一、幂等的退出收尾（AUD2-2）。
+
+        closeEvent（关窗）与 aboutToQuit（菜单退出 / 控制通道 stop）都必须走这里：
+        此前两条路径各做一半，菜单退出会丢脚本配置、不收线程池、不停自启服务。
+        重复调用安全（第二次直接返回）。顺序：先放行等待表单的脚本线程，再停
+        抓屏/更新/控制通道，再停自启服务，再落盘配置、关脚本后台线程池，最后
+        释放单实例锁。
+        """
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
+        self.form_controller.release_all_pending()
         self.capture.stop()
         if self.update_service is not None:
             self.update_service.shutdown()
         if self.control is not None:
             self.control.stop()
-        # 先停自启服务（同步调用停止钩子），再落盘配置、关线程池
+        # 自启服务（同步调用停止钩子）要在落盘/关池之前停
         self.autostart.shutdown(self)
         # 退出前落盘全部脚本配置（启用状态、用户修改的值），关闭脚本后台线程池
         self.script_mgr.flush_config()
         self.script_mgr.shutdown()
         if self.guard is not None:
             self.guard.release()
+
+    def closeEvent(self, e):
+        self.shutdown()
         super().closeEvent(e)
 
     # ===== 脚本宿主接线（对接 slime.script，勿混入主体逻辑；本计划不重构脚本侧）=====
@@ -562,6 +599,26 @@ class SlimeBall(LegacyFields, QWidget):
         """供脚本后台 worker 线程调用：线程安全地请求主线程刷新任务菜单。"""
         self.scriptMenuDirty.emit()
 
+    def call_on_main(self, fn):
+        """把无参可调用对象投递到主线程执行（AUD2-4）。
+
+        主线程调用时直接同步执行；非主线程调用时经 :attr:`callOnMain` 信号
+        排队到主线程（AutoConnection 跨线程自动 Queued）。``fn`` 抛异常只记
+        日志，不崩宿主。供脚本后台动作（``on_action`` 等）需要触碰菜单 / 表单 /
+        任何主线程 UI 时使用；后台线程不要直接调用主线程专属入口。
+        """
+        if is_main_thread():
+            self._run_on_main(fn)
+        else:
+            self.callOnMain.emit(fn)
+
+    def _run_on_main(self, fn):
+        """主线程槽：执行投递过来的回调，异常隔离只记日志。"""
+        try:
+            fn()
+        except Exception:
+            _logger.error("call_on_main 投递的回调执行异常", exc_info=True)
+
     def _reload_scripts(self):
         """菜单回调「刷新脚本列表」（薄壳）：引擎 reload 委托 ScriptMenuHost，
         全量重建回根页面是主窗口装配职责、_build_menu 留此，保持历史语义。
@@ -569,16 +626,21 @@ class SlimeBall(LegacyFields, QWidget):
         self.script_host.reload_scripts(self)
         self._build_menu()
 
+
 def main():
     root = Path(__file__).resolve().parent
+    # 统一日志与崩溃记录（AUD2-5）：先装滚动文件 handler，再挂未处理异常钩子，
+    # 打包模式无 stderr 时故障现场仍落在 logs/slimel.log。
+    setup_logging(root)
+    install_excepthooks()
+    enable_faulthandler()
     guard = SingleInstanceGuard(root, version=__version__)
     result = guard.acquire()
     if not result.acquired:
         inst = result.instance
         if inst is not None and inst.control_address and inst.control_token:
             try:
-                ControlClient.request(inst.control_address, {"action": "show"},
-                                      inst.control_token, timeout=2.0)
+                ControlClient.request(inst.control_address, {"action": "show"}, inst.control_token, timeout=2.0)
             except ControlError:
                 pass
         return
@@ -586,15 +648,13 @@ def main():
     w = SlimeBall(guard=guard)
 
     def _cleanup():
-        # app.quit() 不一定会触发 closeEvent；这里兜底释放单实例与控制通道。
-        if w.control is not None:
-            w.control.stop()
-        if w.guard is not None:
-            w.guard.release()
+        # app.quit() 不一定会触发 closeEvent；这里兜底走统一收尾（幂等，见 shutdown）
+        w.shutdown()
 
     app.aboutToQuit.connect(_cleanup)
     w.show()
     sys.exit(app.exec())
+
 
 if __name__ == "__main__":
     main()

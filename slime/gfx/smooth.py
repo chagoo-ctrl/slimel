@@ -5,6 +5,7 @@ F2 从 ``slime/physics.py`` 迁入：smooth_path 本质是 QPainterPath 几何�
 消费者统一 ``from slime.gfx.smooth import smooth_path``（shapes.boolean、
 behavior.body.path）。
 """
+
 from __future__ import annotations
 
 from typing import List, Tuple

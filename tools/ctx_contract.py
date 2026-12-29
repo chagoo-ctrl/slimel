@@ -17,6 +17,7 @@
 
 纯静态、无需 GUI / Qt 环境（--check 的 Qt 内建白名单在无 Qt 时降级为空）。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -36,8 +37,7 @@ _SELF_NAME = "self"
 
 def _body_module_files() -> list[Path]:
     """主体模块（slime/ 包下，排除整个 script 子包）。"""
-    return [p for p in PKG.rglob("*.py")
-            if "script" not in p.relative_to(PKG).parts]
+    return [p for p in PKG.rglob("*.py") if "script" not in p.relative_to(PKG).parts]
 
 
 def _module_label(path: Path) -> str:
@@ -108,14 +108,18 @@ def collect_owner() -> Tuple[Set[str], Set[str]]:
                 if isinstance(sub, ast.Assign):
                     for tgt in sub.targets:
                         for a in ast.walk(tgt):
-                            if (isinstance(a, ast.Attribute)
-                                    and isinstance(a.value, ast.Name)
-                                    and a.value.id == _SELF_NAME):
+                            if (
+                                isinstance(a, ast.Attribute)
+                                and isinstance(a.value, ast.Name)
+                                and a.value.id == _SELF_NAME
+                            ):
                                 fields.add(a.attr)
                 elif isinstance(sub, ast.AnnAssign):
-                    if (isinstance(sub.target, ast.Attribute)
-                            and isinstance(sub.target.value, ast.Name)
-                            and sub.target.value.id == _SELF_NAME):
+                    if (
+                        isinstance(sub.target, ast.Attribute)
+                        and isinstance(sub.target.value, ast.Name)
+                        and sub.target.value.id == _SELF_NAME
+                    ):
                         fields.add(sub.target.attr)
         # 类级 property 委托（如 FrameCache 兼容面）：Name 目标也算已声明字段
         if isinstance(node, ast.Assign):
@@ -135,9 +139,7 @@ def _write_target_names(node: ast.AST) -> Set[str]:
     out: Set[str] = set()
     for tgt in targets:
         for a in ast.walk(tgt):
-            if (isinstance(a, ast.Attribute)
-                    and isinstance(a.value, ast.Name)
-                    and a.value.id == _CTX_NAME):
+            if isinstance(a, ast.Attribute) and isinstance(a.value, ast.Name) and a.value.id == _CTX_NAME:
                 out.add(a.attr)
     return out
 
@@ -161,9 +163,7 @@ def collect_access() -> Dict[str, Dict[str, Set[str]]]:
                     slot(f)["writers"].add(label)
         # 再找所有 ctx.attr 出现；不在写集合里的算读
         for node in ast.walk(tree):
-            if (isinstance(node, ast.Attribute)
-                    and isinstance(node.value, ast.Name)
-                    and node.value.id == _CTX_NAME):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == _CTX_NAME:
                 if node.attr not in written:
                     slot(node.attr)["readers"].add(label)
     return contract
@@ -173,6 +173,7 @@ def _qt_builtins() -> Set[str]:
     try:
         from PySide6.QtWidgets import QWidget
         from PySide6.QtCore import QObject
+
         return set(dir(QWidget)) | set(dir(QObject))
     except Exception:
         return set()
@@ -184,8 +185,7 @@ def find_ghosts() -> list[str]:
     contract = collect_access()
     qt = _qt_builtins()
     accessed = set(contract)
-    return sorted(f for f in accessed
-                  if f not in owner_fields and f not in methods and f not in qt)
+    return sorted(f for f in accessed if f not in owner_fields and f not in methods and f not in qt)
 
 
 def render_markdown() -> str:
@@ -222,8 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         ghosts = find_ghosts()
         if ghosts:
-            print("外部模块访问了未初始化的 ctx 幽灵字段：" + ", ".join(ghosts),
-                  file=sys.stderr)
+            print("外部模块访问了未初始化的 ctx 幽灵字段：" + ", ".join(ghosts), file=sys.stderr)
             return 1
         print(f"ctx 契约检查通过（{len(collect_access())} 个被访问名字）。")
         return 0

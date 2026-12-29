@@ -17,30 +17,47 @@
 - 对脚本契约不变：``request_table(title, columns, rows) -> list[dict] | None``、
   ``request_input(title, fields) -> dict | None`` 的名字 / 入参 / 返回不变。
 """
+
 from __future__ import annotations
 
 import logging
 import threading
+from collections import deque
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import Qt, QEvent, QEventLoop, QThread
+from PySide6.QtCore import QEvent, QEventLoop, Qt, QThread
 from PySide6.QtWidgets import (
-    QLineEdit, QDialog, QVBoxLayout, QDialogButtonBox, QLabel,
-    QTableWidget, QTableWidgetItem, QHeaderView, QMessageBox,
+    QDialog,
+    QDialogButtonBox,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
 )
 
-from ..states import MENU
 from ..containers import menu_snapshot
+from ..states import MENU
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QPainter
-    from PySide6.QtCore import QEvent, QKeyEvent, QWheelEvent
-    from PySide6.QtWidgets import QWidget, QLineEdit
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent, QPainter, QWheelEvent
+    from PySide6.QtWidgets import QLineEdit, QWidget
+
     from slime_ball import SlimeBall
+
     from .form_view import FormView
 
 _logger = logging.getLogger(__name__)
+
+# 脚本 worker 线程等待表单确认的上限（秒）。超时后返回 None 并记日志，
+# 避免 worker 永久阻塞把动作线程池吃干净（AUD2-1）。
+FORM_WAIT_TIMEOUT = 300.0
+# 同一时刻只允许一个表单/弹窗在途；排队等待的请求上限（超过立即失败，不无限堆积）。
+MAX_PENDING_FORMS = 2
 
 
 class ScriptTableDialog(QDialog):
@@ -59,20 +76,22 @@ class ScriptTableDialog(QDialog):
         self.table.setHorizontalHeaderLabels([h for _, h, _ in self._columns])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(
-            QTableWidget.DoubleClicked | QTableWidget.SelectedClicked
-            | QTableWidget.EditKeyPressed)
+            QTableWidget.EditTrigger.DoubleClicked
+            | QTableWidget.EditTrigger.SelectedClicked
+            | QTableWidget.EditTrigger.EditKeyPressed
+        )
         for r, row in enumerate(req.rows):
             for c, (key, _h, kind) in enumerate(self._columns):
                 v = row.get(key, "")
                 item = QTableWidgetItem("" if v is None else str(v))
-                if kind == "str":                       # 只读列
-                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                if kind == "str":  # 只读列
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.table.setItem(r, c, item)
         self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("确认")
-        buttons.button(QDialogButtonBox.Cancel).setText("取消")
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确认")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(self._validate_and_accept)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
@@ -87,7 +106,7 @@ class ScriptTableDialog(QDialog):
         for r in range(self.table.rowCount()):
             row = {}
             for c, (key, header, kind) in enumerate(self._columns):
-                txt = self.table.item(r, c).text().strip()
+                txt = self.table.item(r, c).text().strip()  # type: ignore[union-attr]  # Qt 可选返回
                 if kind == "int":
                     try:
                         row[key] = int(float(txt))
@@ -95,11 +114,11 @@ class ScriptTableDialog(QDialog):
                         raise ValueError(f"第 {r + 1} 行「{header}」需为整数，当前：{txt}")
                 elif kind == "float":
                     try:
-                        row[key] = round(float(txt), 2)
+                        row[key] = round(float(txt), 2)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
                     except (TypeError, ValueError):
                         raise ValueError(f"第 {r + 1} 行「{header}」需为数字，当前：{txt}")
                 else:
-                    row[key] = txt
+                    row[key] = txt  # type: ignore[assignment]  # 遗留：None/float/int 兼容
             out.append(row)
         return out
 
@@ -119,12 +138,14 @@ class FormController:
         self.h = host
         self.form = form_view
         # ---- 表单运行期状态（原 SlimeBall._form_* 字段）----
-        self.req = None                 # 当前请求（None=无表单）
-        self.editor = None              # 单个复用的 QLineEdit 覆盖层
-        self.editor_cell = None         # 输入框当前对应 (row, col)
-        self.local_loop = None          # 主线程同步调用时的局部事件循环
+        self.req = None  # 当前请求（None=无表单）
+        self._prompt_active = False  # 已有表单/弹窗在途（含原生弹窗模态期）
+        self._pending: deque[Any] = deque()  # 等待在途请求结束的后续请求（FIFO）
+        self.editor = None  # 单个复用的 QLineEdit 覆盖层
+        self.editor_cell = None  # 输入框当前对应 (row, col)
+        self.local_loop = None  # 主线程同步调用时的局部事件循环
         self.opened_without_menu = False  # 表单是否是唯一面板（关闭后需恢复原状态）
-        self.closing_panel = False      # 唯一面板正在播放收回动画
+        self.closing_panel = False  # 唯一面板正在播放收回动画
 
     def is_panel_active(self) -> bool:
         """表单是否应作为 active_panel（请求在途或收回动画未结束）。"""
@@ -133,7 +154,9 @@ class FormController:
     # ==================================================================
     # 冻结的脚本宿主契约：request_table / request_input（名字/入参/返回不变）
     # ==================================================================
-    def request_table(self, title: str, columns: List[Tuple[str,str,str]], rows: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    def request_table(
+        self, title: str, columns: List[Tuple[str, str, str]], rows: List[Dict[str, Any]]
+    ) -> Optional[List[Dict[str, Any]]]:
         """供脚本后台 worker 线程调用：在主线程弹模态表格，阻塞等待用户确认。
 
         :param title: 对话框标题
@@ -142,19 +165,30 @@ class FormController:
         :return: 用户点「确认」→ 编辑后的 list[dict]（数值列已转型）；点「取消」→ None。
         """
         h = self.h
-        req = SimpleNamespace(title=str(title), columns=list(columns),
-                              rows=list(rows), event=threading.Event(),
-                              result=None, _sync=False)
+        req = SimpleNamespace(
+            title=str(title),
+            columns=list(columns),
+            rows=list(rows),
+            event=threading.Event(),
+            result=None,
+            _sync=False,
+            abandoned=False,
+        )
         # 已在主线程（测试/直接调用）则同步执行，避免 emit+wait 自死锁
         if QThread.currentThread() is h.thread():
             req._sync = True
             self.on_table_prompt(req)
         else:
-            h.scriptTablePrompt.emit(req)   # 排队到主线程
-            req.event.wait()                # worker 线程阻塞直到表单关闭
+            h.scriptTablePrompt.emit(req)  # 排队到主线程
+            # worker 线程阻塞等待用户操作，但有上限：超时后放弃并标记 abandoned，
+            # 主线程后续看到标记会跳过，不再弹出无人等待的表单（AUD2-1）。
+            if not req.event.wait(FORM_WAIT_TIMEOUT):
+                req.abandoned = True
+                _logger.warning("表单请求等待超时（%.0fs），已放弃：%s", FORM_WAIT_TIMEOUT, title)
+                return None
         return req.result
 
-    def request_input(self, title: str, fields: List[Tuple[str,str,str]]) -> Optional[Dict[str, Any]]:
+    def request_input(self, title: str, fields: List[Tuple[str, str, str]]) -> Optional[Dict[str, Any]]:
         """供脚本调用的「一行式」自定义输入（球内表单，复用 request_table）。
 
         :param title: 面板标题
@@ -173,10 +207,32 @@ class FormController:
         return res[0]
 
     def on_table_prompt(self, req: Any) -> None:
-        """主线程槽：按配置选择球内表单或系统弹窗（务必只在 GUI 线程调用）。"""
+        """主线程槽：按配置选择球内表单或系统弹窗（务必只在 GUI 线程调用）。
+
+        同一时刻只处理一个请求（AUD2-1）：已有表单/弹窗在途时新请求进入
+        ``self._pending`` 排队（最多 ``MAX_PENDING_FORMS`` 个，超限立即失败），
+        当前请求收尾后由 :meth:`_pump_pending` 依次弹出。
+        """
         h = self.h
+        if getattr(req, "abandoned", False):
+            # 发起线程已超时放弃：不再弹窗，直接放行
+            req.result = None
+            req.event.set()
+            return
+        if self._prompt_active or self.req is not None or self.closing_panel:
+            if len(self._pending) >= MAX_PENDING_FORMS:
+                _logger.warning("表单请求排队已满（%d），丢弃：%s", MAX_PENDING_FORMS, req.title)
+                req.result = None
+                req.event.set()
+                return
+            self._pending.append(req)
+            return
+        self._prompt_active = True
         if not h.cfg.ui.layout.form_in_slime:
-            self._show_native_table_dialog(req)
+            try:
+                self._show_native_table_dialog(req)
+            finally:
+                self._release_prompt()
             return
         try:
             self.open_in_slime_form(req)
@@ -185,19 +241,63 @@ class FormController:
             # worker 自己阻塞在 req.event 上，主循环照常驱动表单。
             if getattr(req, "_sync", False):
                 loop = QEventLoop()
-                self.local_loop = loop
+                self.local_loop = loop  # type: ignore[assignment]  # 遗留：None/float/int 兼容
                 loop.exec()
                 self.local_loop = None
         except Exception:
             _logger.error("球内表单打开异常，回退系统弹窗", exc_info=True)
             self._teardown_form()
-            self._show_native_table_dialog(req)
+            try:
+                self._show_native_table_dialog(req)
+            finally:
+                self._release_prompt()
+
+    def _release_prompt(self) -> None:
+        """当前请求收尾：清在途标记并尝试弹出下一个排队请求（幂等）。"""
+        if not self._prompt_active:
+            return
+        self._prompt_active = False
+        self._pump_pending()
+
+    def _pump_pending(self) -> None:
+        """从排队队列取下一个有效请求处理；已放弃（超时）的直接放行跳过。"""
+        if self._prompt_active or self.req is not None or self.closing_panel:
+            return
+        while self._pending:
+            nxt = self._pending.popleft()
+            if getattr(nxt, "abandoned", False):
+                nxt.result = None
+                nxt.event.set()
+                continue
+            self.on_table_prompt(nxt)
+            return
+
+    def release_all_pending(self) -> None:
+        """退出/关窗兜底：放行全部等待中的表单请求，避免 worker 线程永久阻塞。
+
+        当前正在显示的表单也一并放行（返回 None），不负责收起 UI；UI 随窗口
+        关闭由 Qt 回收。主线程同步调用的局部事件循环一并退出，避免关闭卡死。
+        """
+        pending = list(self._pending)
+        self._pending.clear()
+        for req in pending:
+            req.result = None
+            req.event.set()
+        if self.req is not None:
+            self.req.result = None
+            self.req.event.set()
+        loop = self.local_loop
+        if loop is not None:
+            try:
+                loop.quit()
+            except RuntimeError:
+                pass
 
     def _show_native_table_dialog(self, req: Any) -> Optional[List[Dict[str, Any]]]:
         """系统原生表格弹窗（form_in_slime=False 或球内表单异常时的兜底）。"""
         try:
             dlg = ScriptTableDialog(req, self.h)
-            if dlg.exec() == QDialog.Accepted:
+            if dlg.exec() == QDialog.DialogCode.Accepted:
                 req.result = dlg.read_values()
             else:
                 req.result = None
@@ -206,6 +306,7 @@ class FormController:
             req.result = None
         finally:
             req.event.set()
+        return None
 
     # ==================================================================
     # 球内表单生命周期
@@ -229,7 +330,6 @@ class FormController:
         """用户确认/取消后的统一收尾：写结果、解阻塞、交还面板。
         结果与阻塞立即完成（worker 不再等）；视觉上若表单是唯一面板，
         则让 FormView 自身播放圆角矩形收回动画，结束后恢复进入前状态。"""
-        h = self.h
         req = self.req
         self.commit_editor()
         without_menu = self.opened_without_menu
@@ -248,6 +348,8 @@ class FormController:
         else:
             # 菜单仍在下层：立即交还菜单，尺寸由菜单自身缓动平滑过渡
             self._teardown_form()
+            # 表单已收尾：放行在途标记并弹出下一个排队请求（AUD2-1）
+            self._release_prompt()
 
     def finish_close_if_done(self) -> None:
         """表单唯一面板的关闭动画结束后：恢复进入 MENU 前的状态（主窗口 _tick 调用）。"""
@@ -262,6 +364,8 @@ class FormController:
         menu_snapshot.clear(h)
         self.form.focus = None
         self.form.error = ""
+        # 关闭动画结束才算真正收尾：放行在途标记并弹出下一个排队请求（AUD2-1）
+        self._release_prompt()
 
     def _teardown_form(self) -> None:
         """隐藏输入框、解绑请求（active_panel 随即切回菜单）。"""
@@ -314,32 +418,33 @@ class FormController:
     def _ensure_editor(self) -> "QLineEdit":
         if self.editor is not None:
             return self.editor
-        ed = QLineEdit(self.h)   # parent 为主窗口（接缝③）
+        ed = QLineEdit(self.h)  # parent 为主窗口（接缝③）
         ed.setFrame(False)
-        ed.setAlignment(Qt.AlignCenter)
+        ed.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ed.hide()
         ed.installEventFilter(self.h)  # 事件过滤器装主窗口，再委托回本控制器
         # 半透明底 + 与菜单一致的字号/字体，尽量与自绘面板融合
         ed.setStyleSheet(
             "QLineEdit{background:rgba(255,255,255,46);"
             "border:1px solid rgba(180,215,255,180);border-radius:3px;"
-            "color:white;selection-background-color:rgba(120,170,255,160);}")
-        self.editor = ed
+            "color:white;selection-background-color:rgba(120,170,255,160);}"
+        )
+        self.editor = ed  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         self.editor_cell = None
         return ed
 
-    def _focus_cell(self, cell: Optional[Tuple[int,int]]) -> None:
+    def _focus_cell(self, cell: Optional[Tuple[int, int]]) -> None:
         if cell is None:
             return
-        self.form.focus = cell
+        self.form.focus = cell  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         ed = self._ensure_editor()
         ed.setText(self.form.cell_text(*cell))
         ed.setFont(self.form._font)
         ed.selectAll()
-        self.editor_cell = cell
+        self.editor_cell = cell  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         self.position_editor()
         ed.show()
-        ed.setFocus(Qt.MouseFocusReason)
+        ed.setFocus(Qt.FocusReason.MouseFocusReason)
 
     def commit_editor(self) -> None:
         """把 QLineEdit 当前文本写回模型（失焦/跳转/确认前调用）。"""
@@ -361,8 +466,7 @@ class FormController:
         if rect is None:
             self.editor.hide()
             return
-        self.editor.setGeometry(int(rect.x()), int(rect.y()),
-                                int(rect.width()), int(rect.height()))
+        self.editor.setGeometry(int(rect.x()), int(rect.y()), int(rect.width()), int(rect.height()))
         self.editor.raise_()
 
     # ==================================================================
@@ -391,8 +495,7 @@ class FormController:
             # 焦点格滚出可视区时隐藏输入框（模型值已提交）
             if self.form.focus is not None:
                 r = self.form.focus[0]
-                if not (self.form.scroll <= r <
-                        self.form.scroll + self.form._visible_count()):
+                if not (self.form.scroll <= r < self.form.scroll + self.form._visible_count()):
                     self.editor.hide()
                 else:
                     self.editor_cell = self.form.focus

@@ -7,6 +7,7 @@
 
 Layer0 叶子：不 import 任何内部模块，只经 duck-typed ctx 读写。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Dict, Optional
@@ -16,8 +17,13 @@ if TYPE_CHECKING:
 
 # 快照字段表（唯一来源）：状态 + 粘墙法向 + 挤压/拉伸
 SNAPSHOT_FIELDS = (
-    "state", "stick_side", "stick_nx", "stick_ny",
-    "squash", "squash_v", "stretch_amt",
+    "state",
+    "stick_side",
+    "stick_nx",
+    "stick_ny",
+    "squash",
+    "squash_v",
+    "stretch_amt",
 )
 
 

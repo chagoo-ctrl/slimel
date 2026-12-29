@@ -23,21 +23,24 @@ QLineEdit 负责打字（自带中文输入法/光标/复制粘贴），本类�
 坐标约定与 menu.py 一致：几何一律用「内部坐标」，绘制时由调用方乘 ctx.S 映射到
 窗口像素（内部 (0,0) 即窗口左上角，中心为 cx,cy）。
 """
+
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import (QPainter, QFont, QFontMetrics, QColor, QPen,
-                           QPainterPath, QBrush)
-from .panel_base import PanelBase, CLOSE_EPSILON
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+
+from ..gfx.paint_kit import paint_text_triplet
+from ..gfx.pen import rounded_pen
+
 # F3/F4/F5：文字路径、圆角笔、投影→描边→填充三件套统一取自 gfx（与 menu 共用）
 from ..gfx.text_path import aligned_text_path
-from ..gfx.pen import rounded_pen
-from ..gfx.paint_kit import paint_text_triplet
+from .panel_base import CLOSE_EPSILON, PanelBase
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
+
     from ..config import SlimeConfig
 
 # 可编辑列类型集合
@@ -52,17 +55,17 @@ class FormView(PanelBase):
         self.cfg = cfg
         # ---- 数据模型 ----
         self.title = ""
-        self.columns = []          # [(key, header, kind)]
-        self.model = []            # list[dict]，值统一为字符串
+        self.columns: list = []  # [(key, header, kind)]
+        self.model: list = []  # list[dict]，值统一为字符串
         self.n_rows = 0
-        self.edit_cells = []       # 可编辑 (r, c)，按行优先排序，供 Tab 跳转
-        self._editable = set()     # set of (r,c)
+        self.edit_cells: list = []  # 可编辑 (r, c)，按行优先排序，供 Tab 跳转
+        self._editable: set = set()  # set of (r,c)
         # ---- 交互状态 ----
-        self.scroll = 0            # 数据区第一行可见下标
-        self.focus = None          # 当前编辑格 (r,c)
-        self.hover_btn = None      # 'confirm' / 'cancel' / None
-        self.hover_cell = None     # 悬停的可编辑格 (r,c) / None
-        self.error = ""            # 校验错误提示（内联显示，不关闭面板）
+        self.scroll = 0  # 数据区第一行可见下标
+        self.focus = None  # 当前编辑格 (r,c)
+        self.hover_btn = None  # 'confirm' / 'cancel' / None
+        self.hover_cell = None  # 悬停的可编辑格 (r,c) / None
+        self.error = ""  # 校验错误提示（内联显示，不关闭面板）
         # ---- 面板协议动画状态（与 SlimeMenu 同口径） ----
         self.open_amount = 0.0
         self.closing = False
@@ -75,17 +78,14 @@ class FormView(PanelBase):
         self._ensure_font(cfg)
 
     # ==================== 数据装载 / 复位 ====================
-    def set_form(self, title: str, columns: List[Tuple[str,str,str]], rows: List[Dict[str, Any]]) -> None:
+    def set_form(self, title: str, columns: List[Tuple[str, str, str]], rows: List[Dict[str, Any]]) -> None:
         """装载一个表单。columns=[(key,header,kind)]；rows=list[dict]。
         所有值统一字符串化存入 model，可编辑列登记到 edit_cells。"""
         self.title = str(title)
-        self.columns = [(k, str(h), (kd if kd else "str"))
-                        for k, h, kd in columns]
+        self.columns = [(k, str(h), (kd if kd else "str")) for k, h, kd in columns]
         self.model = []
         for row in rows:
-            self.model.append({key: ("" if row.get(key) is None
-                                     else str(row.get(key)))
-                               for key, _, _ in self.columns})
+            self.model.append({key: ("" if row.get(key) is None else str(row.get(key))) for key, _, _ in self.columns})
         self.n_rows = len(self.model)
         self._editable = set()
         self.edit_cells = []
@@ -117,7 +117,7 @@ class FormView(PanelBase):
         sig = (cfg.ui.theme.font_size_screen, cfg.ui.theme.font_bold, cfg.ui.theme.font_family)
         if sig == self._font_sig:
             return
-        self._font_sig = sig
+        self._font_sig = sig  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         font = QFont()
         font.setPixelSize(int(cfg.ui.theme.font_size_screen))
         font.setBold(bool(cfg.ui.theme.font_bold))
@@ -178,8 +178,7 @@ class FormView(PanelBase):
             extra.append(f"▲ 1-{self.n_rows}/{self.n_rows} ▼")
         if self.error:
             extra.append("⚠ " + self.error)
-        text_w = max((self._fm.horizontalAdvance(t) / S for t in extra),
-                     default=0.0)
+        text_w = max((self._fm.horizontalAdvance(t) / S for t in extra), default=0.0)
         return max(col_w, text_w)
 
     def target_size(self, ctx: "SlimeBall") -> Tuple[float, float, float]:
@@ -195,8 +194,7 @@ class FormView(PanelBase):
         eye_area = (self.cfg.ui.layout.item_height_screen / S) * self.cfg.ui.layout.eye_area_ratio
         content_h = sum(h for _, h in self._bands()) * row_h
         # 与菜单同口径：眼睛区 + 内容（半高）+ 上下 padding
-        hh = (eye_area * 0.5 + content_h * 0.5
-              + pad * self.cfg.ui.layout.height_pad_factor)
+        hh = eye_area * 0.5 + content_h * 0.5 + pad * self.cfg.ui.layout.height_pad_factor
         return hw, hh, 0.0
 
     def update(self, ctx: "SlimeBall", dt: float) -> None:
@@ -204,21 +202,19 @@ class FormView(PanelBase):
         self._ensure_font(ctx.cfg)
         ds = ctx.dt_scale
         if self.closing:
-            self.open_amount += (0.0 - self.open_amount) * min(
-                1.0, self.cfg.ui.layout.open_anim_speed * ds)
+            self.open_amount += (0.0 - self.open_amount) * min(1.0, self.cfg.ui.layout.open_anim_speed * ds)
             if self.open_amount < CLOSE_EPSILON:
                 self.open_amount = 0.0
                 self.closing = False
         else:
-            self.open_amount += (1.0 - self.open_amount) * min(
-                1.0, self.cfg.ui.layout.open_anim_speed * ds)
+            self.open_amount += (1.0 - self.open_amount) * min(1.0, self.cfg.ui.layout.open_anim_speed * ds)
         thw, thh, _ = self.target_size(ctx)
         if self._disp_hw is None:
             self._disp_hw, self._disp_hh = thw, thh
         else:
             k = min(1.0, self.cfg.ui.layout.size_anim_speed * ds)
             self._disp_hw += (thw - self._disp_hw) * k
-            self._disp_hh += (thh - self._disp_hh) * k
+            self._disp_hh += (thh - self._disp_hh) * k  # type: ignore[operator]  # None 兜底运算
         # 悬停检测（按钮 + 可编辑格）
         self.hover_btn = None
         self.hover_cell = None
@@ -231,7 +227,7 @@ class FormView(PanelBase):
             elif isinstance(hit, tuple) and hit[0] == "cell":
                 _, r, c = hit
                 if self.is_editable(r, c):
-                    self.hover_cell = (r, c)
+                    self.hover_cell = (r, c)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
 
     # ---- 屏幕边缘避让（与 menu.screen_offset 同公式） ----
     def _geometry(self, ctx: "SlimeBall") -> Dict[str, Any]:
@@ -244,9 +240,9 @@ class FormView(PanelBase):
         cx, cy = self.shape_center(ctx)
         col_w = self._col_widths(ctx)
         panel_w = self._content_width(ctx)
-        x0 = cx - panel_w / 2.0          # 面板左右边界（容纳整行提示文字）
+        x0 = cx - panel_w / 2.0  # 面板左右边界（容纳整行提示文字）
         col_total = sum(col_w)
-        col_x0 = cx - col_total / 2.0    # 列块在面板内水平居中
+        col_x0 = cx - col_total / 2.0  # 列块在面板内水平居中
         # 纵向：眼睛区之下开始排内容
         item_h = self.cfg.ui.layout.item_height_screen / S
         eye_area = item_h * self.cfg.ui.layout.eye_area_ratio
@@ -254,7 +250,7 @@ class FormView(PanelBase):
         top = cy - hh + eye_area * 0.5 + row_h * 0.15
         bands = []
         y = top
-        data_slots = []   # 可见数据槽对应的实际行号
+        data_slots: list = []  # 可见数据槽对应的实际行号
         for kind, f in self._bands():
             y1 = y + f * row_h
             bands.append((kind, y, y1))
@@ -281,8 +277,7 @@ class FormView(PanelBase):
                 btns["confirm"] = QRectF(x0, by0, mid - x0, by1 - by0)
                 btns["cancel"] = QRectF(mid, by0, (x0 + panel_w) - mid, by1 - by0)
         panel = QRectF(x0, top - row_h * 0.2, panel_w, y - top + row_h * 0.2)
-        return {"panel": panel, "col_x": col_x, "bands": bands,
-                "cells": cells, "buttons": btns}
+        return {"panel": panel, "col_x": col_x, "bands": bands, "cells": cells, "buttons": btns}
 
     # ==================== 命中 / 滚动 / 焦点跳转 ====================
     def hit_test(self, ctx: "SlimeBall", mx: float, my: float) -> Any:
@@ -318,7 +313,7 @@ class FormView(PanelBase):
             idx = (idx + direction) % len(self.edit_cells)
             self.focus = self.edit_cells[idx]
         # 跳到的格若不在可见窗口内，自动滚动使其可见
-        r = self.focus[0]
+        r = self.focus[0]  # type: ignore[index]  # None 兜底索引
         if r < self.scroll:
             self.scroll = r
         elif r >= self.scroll + self._visible_count():
@@ -340,18 +335,18 @@ class FormView(PanelBase):
                             raise ValueError
                         row[key] = int(float(txt))
                     except (TypeError, ValueError):
-                        self.focus = (r, c)
+                        self.focus = (r, c)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
                         raise ValueError(f"第 {r + 1} 行「{header}」需为整数，当前：{txt or '空'}")
                 elif kind == "float":
                     try:
                         if txt == "":
                             raise ValueError
-                        row[key] = round(float(txt), 2)
+                        row[key] = round(float(txt), 2)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
                     except (TypeError, ValueError):
-                        self.focus = (r, c)
+                        self.focus = (r, c)  # type: ignore[assignment]  # 遗留：None/float/int 兼容
                         raise ValueError(f"第 {r + 1} 行「{header}」需为数字，当前：{txt or '空'}")
                 else:
-                    row[key] = txt
+                    row[key] = txt  # type: ignore[assignment]  # 遗留：None/float/int 兼容
             out.append(row)
         return out
 
@@ -364,15 +359,16 @@ class FormView(PanelBase):
         if rect is None:
             return None
         S = ctx.S
-        return QRectF(rect.x() * S, rect.y() * S, rect.width() * S,
-                      rect.height() * S).adjusted(1.0, 1.0, -1.0, -1.0)
+        return QRectF(rect.x() * S, rect.y() * S, rect.width() * S, rect.height() * S).adjusted(1.0, 1.0, -1.0, -1.0)
 
     # ==================== 绘制（屏幕分辨率 painter） ====================
-    def _text_path(self, text: str, rect: QRectF, align: int = Qt.AlignCenter) -> QPainterPath:
+    def _text_path(self, text: str, rect: QRectF, align: int = Qt.AlignmentFlag.AlignCenter) -> QPainterPath:
         # F3：实现下沉到 gfx.text_path.aligned_text_path（与 menu 共用）
         return aligned_text_path(text, self._font, self._fm, rect, align)
 
-    def _draw_text(self, painter: QPainter, text: str, rect_s: QRectF, color: QColor, align: int = Qt.AlignCenter) -> None:
+    def _draw_text(
+        self, painter: QPainter, text: str, rect_s: QRectF, color: QColor, align: int = Qt.AlignmentFlag.AlignCenter
+    ) -> None:
         if not text:
             return
         path = self._text_path(text, rect_s, align)
@@ -380,9 +376,11 @@ class FormView(PanelBase):
         cfg = self.cfg
         stroke_pen = None
         if cfg.ui.theme.text_stroke_enabled and cfg.ui.theme.text_stroke_width_screen > 0:
-            stroke_pen = rounded_pen(cfg.ui.theme.text_stroke_color,
-                                     cfg.ui.theme.text_stroke_width_screen,
-                                     int(cfg.ui.theme.text_stroke_alpha))
+            stroke_pen = rounded_pen(
+                cfg.ui.theme.text_stroke_color,
+                cfg.ui.theme.text_stroke_width_screen,
+                int(cfg.ui.theme.text_stroke_alpha),
+            )
         # F5：描边 → 填充（表单无投影层），与 menu 共用同一三件套
         paint_text_triplet(painter, path, color, stroke_pen=stroke_pen)
 
@@ -395,10 +393,10 @@ class FormView(PanelBase):
         S = ctx.S
         geo = self._geometry(ctx)
         painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setRenderHint(QPainter.TextAntialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
 
-        def col(rgb: Tuple[int,int,int], mul: float = 1.0) -> QColor:
+        def col(rgb: Tuple[int, int, int], mul: float = 1.0) -> QColor:
             r, g, b = rgb
             return QColor(r, g, b, int(255 * mul * amt))
 
@@ -412,12 +410,13 @@ class FormView(PanelBase):
         edit_brush = QBrush(QColor(er, eg, eb, int(255 * cfg.ui.theme.form_edit_fill_alpha * amt)))
         for (r, c), rect in geo["cells"].items():
             if self.is_editable(r, c):
-                rs = QRectF(rect.x() * S, rect.y() * S, rect.width() * S,
-                            rect.height() * S).adjusted(1.0, 1.0, -1.0, -1.0)
-                painter.setPen(Qt.NoPen)
+                rs = QRectF(rect.x() * S, rect.y() * S, rect.width() * S, rect.height() * S).adjusted(
+                    1.0, 1.0, -1.0, -1.0
+                )
+                painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(edit_brush)
                 painter.drawRoundedRect(rs, 3.0, 3.0)
-                painter.setBrush(Qt.NoBrush)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
 
         # 2) 网格线：表头下横线 + 各数据行分隔 + 列竖线（仅表头/数据区）
         painter.setPen(grid_pen)
@@ -441,35 +440,29 @@ class FormView(PanelBase):
 
         # 3) 文字：标题 / 表头 / 单元格
         for kind, y0, y1 in geo["bands"]:
-            rect_s = QRectF(geo["panel"].left() * S, y0 * S,
-                            geo["panel"].width() * S, (y1 - y0) * S)
+            rect_s = QRectF(geo["panel"].left() * S, y0 * S, geo["panel"].width() * S, (y1 - y0) * S)
             if kind == "title":
                 self._draw_text(painter, self.title, rect_s, col((hr, hg, hb)))
             elif kind == "header":
                 for c, (_, header, _) in enumerate(self.columns):
-                    cr = QRectF(col_x[c] * S, y0 * S,
-                                (col_x[c + 1] - col_x[c]) * S, (y1 - y0) * S)
+                    cr = QRectF(col_x[c] * S, y0 * S, (col_x[c + 1] - col_x[c]) * S, (y1 - y0) * S)
                     self._draw_text(painter, header, cr, col((hr, hg, hb), 0.95))
             elif kind == "data":
                 pass  # 单元格在下面统一画
             elif kind == "scrollhint":
                 lo = self.scroll + 1
                 hi = min(self.n_rows, self.scroll + self._visible_count())
-                self._draw_text(painter, f"▲ {lo}-{hi}/{self.n_rows} ▼",
-                                rect_s, col((nr, ng, nb), 0.8))
+                self._draw_text(painter, f"▲ {lo}-{hi}/{self.n_rows} ▼", rect_s, col((nr, ng, nb), 0.8))
             elif kind == "error":
-                self._draw_text(painter, "⚠ " + self.error, rect_s,
-                                QColor(255, 120, 120, int(255 * amt)))
+                self._draw_text(painter, "⚠ " + self.error, rect_s, QColor(255, 120, 120, int(255 * amt)))
         # 单元格内容（正在编辑的格交给 QLineEdit 显示，这里跳过避免重影）
         for (r, c), rect in geo["cells"].items():
             if self.focus == (r, c):
                 continue
-            cr = QRectF(rect.x() * S, rect.y() * S, rect.width() * S,
-                        rect.height() * S)
+            cr = QRectF(rect.x() * S, rect.y() * S, rect.width() * S, rect.height() * S)
             kind = self.columns[c][2]
-            align = Qt.AlignLeft if kind == "str" else Qt.AlignCenter
-            self._draw_text(painter, self.cell_text(r, c), cr,
-                            col((nr, ng, nb)), align)
+            align = Qt.AlignmentFlag.AlignLeft if kind == "str" else Qt.AlignmentFlag.AlignCenter
+            self._draw_text(painter, self.cell_text(r, c), cr, col((nr, ng, nb)), align)
 
         # 4) 底栏：同一行左确认 / 右取消，悬停高亮 + 中间分隔
         btns = geo["buttons"]
@@ -478,21 +471,19 @@ class FormView(PanelBase):
             cr = QRectF(cf.x() * S, cf.y() * S, cf.width() * S, cf.height() * S)
             hovered = self.hover_btn == "confirm"
             if hovered:
-                painter.setPen(Qt.NoPen)
+                painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QBrush(QColor(120, 220, 150, int(70 * amt))))
                 painter.drawRoundedRect(cr, 4.0, 4.0)
-                painter.setBrush(Qt.NoBrush)
-            self._draw_text(painter, "✓ 确认", cr,
-                            col((hr, hg, hb)) if hovered else col((nr, ng, nb)))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+            self._draw_text(painter, "✓ 确认", cr, col((hr, hg, hb)) if hovered else col((nr, ng, nb)))
         if "cancel" in btns:
             cf = btns["cancel"]
             cr = QRectF(cf.x() * S, cf.y() * S, cf.width() * S, cf.height() * S)
             hovered = self.hover_btn == "cancel"
             if hovered:
-                painter.setPen(Qt.NoPen)
+                painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QBrush(QColor(255, 130, 130, int(70 * amt))))
                 painter.drawRoundedRect(cr, 4.0, 4.0)
-                painter.setBrush(Qt.NoBrush)
-            self._draw_text(painter, "✗ 取消", cr,
-                            col((hr, hg, hb)) if hovered else col((nr, ng, nb)))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+            self._draw_text(painter, "✗ 取消", cr, col((hr, hg, hb)) if hovered else col((nr, ng, nb)))
         painter.restore()

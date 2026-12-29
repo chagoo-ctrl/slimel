@@ -9,10 +9,13 @@ OverlayParticipant.overlay_active / overlay_paint：
 - 同时活动只画优先级最高者且只画一次；都不活动则不画。
 运行：python test_overlay_host.py
 """
+
 from slime.states import MENU, IDLE
 from slime.render.overlay import paint_active_overlay, _participants
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -81,9 +84,12 @@ def test_real_panels_implement_protocol():
     """真实菜单/表单控制器都提供自绘接口（结构性防回退）。"""
     from slime.ui.menu.view import SlimeMenu
     from slime.panels.form_controller import FormController
+
     for cls in (SlimeMenu, FormController):
-        check(hasattr(cls, "overlay_active") and hasattr(cls, "overlay_paint"),
-              f"{cls.__name__} 必须实现 OverlayParticipant")
+        check(
+            hasattr(cls, "overlay_active") and hasattr(cls, "overlay_paint"),
+            f"{cls.__name__} 必须实现 OverlayParticipant",
+        )
 
 
 ALL_TESTS = [

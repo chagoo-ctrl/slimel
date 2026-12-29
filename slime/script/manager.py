@@ -13,13 +13,27 @@
 
 本模块**不直接持有 ctx**（避免与 SlimeBall 构造时序耦合），所有需要 ctx
 的方法都由调用方（slime_ball）在调用时传入。
+
+线程模型（AUD2-4 / AUD1-7）
+--------------------------
+- 自定义动作（``on_action`` / ``on_autostart_action``）与自启入口（hook/action）
+  经 :meth:`_submit_background` 丢进动作线程池执行；这些线程在任务期间被标记为
+  「脚本动作 worker」（见 :mod:`slime.script.thread_guard`）。
+- worker 线程**禁止直接触碰菜单 / 表单 / 任何 Qt UI**：主线程专属入口经
+  ``assert_main_thread`` 守卫，越线调用抛 ``ThreadAccessError``；需要主线程
+  执行的逻辑统一走 ``ctx.call_on_main(fn)`` 排队。``request_table`` /
+  ``request_input`` / ``request_script_menu_refresh`` 是允许的 worker 接缝。
+- ``on_message`` 在消息总线 HTTP 线程执行（不经本模块线程池，不打 worker 标记）；
+  brain ``update`` 与 ``on_load/on_enable/on_disable`` 钩子在主线程执行。
 """
+
 import importlib
 import importlib.util
 import logging
 import re
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,18 +43,21 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - 取决于解释器版本
     import tomli as tomllib  # type: ignore
 
-from .registry import (register_script_settings, get_declared_defaults,
-                       clear_script_settings, clear_all as clear_all_registry,
-                       validate_settings_decl)
-from .config_store import ScriptConfigStore
-from .id_allocator import SettingIDAllocator, IDAllocationError
-from .message_hub import MessageHub
 from .autostart_decl import parse_autostart_decl
+from .config_store import ScriptConfigStore
+from .id_allocator import IDAllocationError, SettingIDAllocator
+from .message_hub import MessageHub
+from .registry import clear_all as clear_all_registry
+from .registry import clear_script_settings, get_declared_defaults, register_script_settings, validate_settings_decl
+from .thread_guard import GuardedCtx, clear_action_worker, is_action_worker, mark_action_worker
 
 logger = logging.getLogger(__name__)
 
 # brain 型脚本连续失败多少次后自动熔断
 BRAIN_FAIL_THRESHOLD = 5
+
+# 卸载/重载前等待该脚本在飞动作清空的超时（秒）；超时记 warning 后继续，不卡死主线程
+ACTION_DRAIN_TIMEOUT = 5.0
 
 # 合法 script_id：字母/数字/下划线/连字符
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -48,8 +65,11 @@ _ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _DEP_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+")
 # requires_slimel 中的操作符与版本
 _VER_RE = re.compile(r"\s*(>=|<=|==|!=|>|<|=)?\s*([0-9][0-9.]*[0-9])\s*$")
-# 知情式敏感权限：声明为真时加载告警、菜单加标记（运行时不做沙箱拦截）
+# 知情式敏感权限：声明为真时加载告警、菜单加标记（运行时不做沙箱拦截）。
+# 脚本在主进程内 exec，等同完全信任：不做沙箱，故默认只加载内置脚本（AUD1-1）。
 DANGER_PERMISSIONS = ("filesystem", "network", "subprocess")
+# 随主程序发布的内置脚本 id。其余一律视为第三方：默认不加载（需 allow_third_party_scripts）。
+BUILTIN_SCRIPT_IDS = frozenset({"emotion_cycle", "particle_burst"})
 
 TYPE_TOOL = "tool"
 TYPE_BRAIN = "brain"
@@ -63,6 +83,7 @@ class ScriptLoadError(RuntimeError):
 @dataclass
 class ScriptInstance:
     """单个脚本的运行时状态。"""
+
     script_id: str
     name: str
     description: str = ""
@@ -72,15 +93,15 @@ class ScriptInstance:
     requires_slimel: str = ""
     entry_module: str = ""
     entry_func: str = "run"
-    slot_size: int = 50              # 实际占用槽位 = max(声明槽位, 合法配置项数)
+    slot_size: int = 50  # 实际占用槽位 = max(声明槽位, 合法配置项数)
     base_id: int = 0
-    path: Path = None
+    path: Path | None = None
     module: object = None
-    enabled: bool = False           # brain 型是否处于启用状态
-    broken: bool = False            # 加载期硬失败（缺依赖/导入失败/入口缺失/编号失败），需刷新才可能恢复
-    tripped: bool = False           # 运行期熔断（brain 连续失败达阈值），菜单可直接重启用
-    fail_count: int = 0             # brain 连续失败计数
-    last_error: str = None
+    enabled: bool = False  # brain 型是否处于启用状态
+    broken: bool = False  # 加载期硬失败（缺依赖/导入失败/入口缺失/编号失败），需刷新才可能恢复
+    tripped: bool = False  # 运行期熔断（brain 连续失败达阈值），菜单可直接重启用
+    fail_count: int = 0  # brain 连续失败计数
+    last_error: str | None = None
     missing_deps: list = field(default_factory=list)
     dependencies: list = field(default_factory=list)  # pyproject 原始依赖声明（供自动安装）
     permissions: dict = field(default_factory=dict)
@@ -90,15 +111,15 @@ class ScriptInstance:
     has_on_enable: bool = False
     has_on_disable: bool = False
     # 自定义菜单（tool 型脚本可提供 get_menu/on_action，渲染成任务子页面）
-    has_custom_menu: bool = False     # 模块提供 get_menu(ctx)
-    has_on_action: bool = False       # 模块提供 on_action(ctx, action_id)
+    has_custom_menu: bool = False  # 模块提供 get_menu(ctx)
+    has_on_action: bool = False  # 模块提供 on_action(ctx, action_id)
     running_actions: set = field(default_factory=set)  # 正在后台执行的 action_id（防重入）
     # 外部消息接收（MessageHub 通道，模块提供 on_message(ctx, channel, payload)）
     receive_channels: list = field(default_factory=list)
     has_on_message: bool = False
     # 随主程序自启动（pyproject [tool.slimel.script.autostart]；None=未登记）
-    autostart: dict = None
-    autostart_decl_raw: dict = None   # 原始声明，加载失败时仍可在自启页展示异常
+    autostart: dict | None = None
+    autostart_decl_raw: dict | None = None  # 原始声明，加载失败时仍可在自启页展示异常
     has_on_autostart: bool = False
     has_on_autostart_stop: bool = False
     has_on_autostart_menu: bool = False
@@ -116,19 +137,19 @@ class ScriptInstance:
                 return f"[缺依赖] {self.name}（{','.join(self.missing_deps)}）"
             reason = self.last_error or "不可用"
             return f"[异常] {self.name}（{reason}）"
-        suffix = " !" if self.claims_danger() else ""
+        suffix = "［高权限］" if self.claims_danger() else ""
         if self.type == TYPE_BRAIN:
             if self.tripped:
                 return f"[熔断] {self.name}（点击重启用）{suffix}"
             mark = "✓" if self.enabled else "○"
             return f"{mark} {self.name}{suffix}"
         if self.has_custom_menu and self.has_on_action:
-            return f"▤ {self.name}{suffix}"   # 带任务子页
+            return f"▤ {self.name}{suffix}"  # 带任务子页
         return f"▷ {self.name}{suffix}"
 
 
 class ScriptManager:
-    def __init__(self, cfg, script_dir, config_dir, action_workers: int = 4):
+    def __init__(self, cfg, script_dir, config_dir, action_workers: int = 4, allow_third_party: bool = True):
         """
         参数
         ----
@@ -140,42 +161,50 @@ class ScriptManager:
             脚本配置 JSON 与编号状态文件存放目录。
         action_workers : int
             自定义动作线程池大小（P3-10），低配机器可调小。
+        allow_third_party : bool
+            是否加载非内置（第三方）脚本。脚本在主进程内 exec、无沙箱，
+            因此主程序默认传 False（只加载内置脚本，AUD1-1）；直接构造
+            ScriptManager 做测试时默认 True 以保持既有用例。
         """
         self.cfg = cfg
         self.script_dir = Path(script_dir)
         self.config_dir = Path(config_dir)
         self.script_dir.mkdir(parents=True, exist_ok=True)
         self.config_dir.mkdir(parents=True, exist_ok=True)
+        self.allow_third_party = bool(allow_third_party)
+        # 被信任边界拦下的第三方脚本 [(script_id, path)]，供菜单提示
+        self.blocked_scripts: list = []
 
         self.allocator = SettingIDAllocator(self.config_dir / "_allocator.json")
         self.config_store = ScriptConfigStore(self.config_dir)
-        self.scripts = {}          # script_id -> ScriptInstance
-        self.active_brains = []    # 启用中的 brain ScriptInstance（有序）
+        self.scripts: dict = {}  # script_id -> ScriptInstance
+        self.active_brains: list = []  # 启用中的 brain ScriptInstance（有序）
         # running_actions 跨线程访问锁（P1-2）：worker 线程 add/discard，
         # 主线程 get_action_menu 读取，统一用此锁保护
         self._actions_lock = threading.Lock()
         # 自定义菜单动作在后台线程执行，避免长任务（网络请求/轮询）卡住 Qt 主线程
         from concurrent.futures import ThreadPoolExecutor
-        self._action_pool = ThreadPoolExecutor(
-            max_workers=max(1, action_workers), thread_name_prefix="slimel-action")
+
+        self._action_pool = ThreadPoolExecutor(max_workers=max(1, action_workers), thread_name_prefix="slimel-action")
         # 每个脚本一把生命周期锁：start/stop 即使 action id 不同，也不并发执行；
         # 任务页 start/stop 与自启动走同一把锁。RLock 允许同一线程重入（如 stop
         # 内部再调用一次幂等 stop）。
         self._lifecycle_locks: dict[str, threading.RLock] = {}
         self._lifecycle_locks_guard = threading.Lock()
-        # 本地消息总线（外部程序/浏览器扩展 → 脚本 on_message），懒启动
-        self.hub = MessageHub()
+        # 本地消息总线（外部程序/浏览器扩展 → 脚本 on_message），懒启动；
+        # token 每安装随机生成并持久化在 config_dir（不进 git）。
+        self.hub = MessageHub(token_file=self.config_dir / "_hub_token.json")
 
     def shutdown(self):
         """主程序退出时调用：关闭本地消息总线与后台动作线程池（不等待长任务）。"""
         try:
             self.hub.stop()
         except Exception:
-            pass
+            logger.debug("关闭消息总线失败", exc_info=True)
         try:
             self._action_pool.shutdown(wait=False)
         except Exception:
-            pass
+            logger.debug("关闭动作线程池失败", exc_info=True)
 
     # ==================== 生命周期 ====================
     def load_all(self, ctx=None):
@@ -193,6 +222,7 @@ class ScriptManager:
         for sid in list(self.scripts.keys()):
             self.unload_script(sid, reclaim_id=False, ctx=ctx)
         clear_all_registry()
+        self.blocked_scripts = []
 
         candidate_dirs = self._scan_script_dirs()
         registered_ids = []
@@ -202,8 +232,7 @@ class ScriptManager:
             try:
                 inst = self.load_script(script_path, ctx=ctx)
             except Exception:  # noqa: BLE001 - 兜底隔离，保证后续脚本继续加载
-                logger.error("脚本 %s 加载时发生未预期异常，已跳过（不影响其他脚本）",
-                             script_path.name, exc_info=True)
+                logger.error("脚本 %s 加载时发生未预期异常，已跳过（不影响其他脚本）", script_path.name, exc_info=True)
                 inst = None
             if inst is not None:
                 registered_ids.append(inst.script_id)
@@ -226,15 +255,15 @@ class ScriptManager:
                 if new_base is None:
                     continue
                 if new_base != inst.base_id:
-                    logger.warning("[script:%s] 编号段由 %d 调整为 %d，重建设置项",
-                                   sid, inst.base_id, new_base)
+                    logger.warning("[script:%s] 编号段由 %d 调整为 %d，重建设置项", sid, inst.base_id, new_base)
                     inst.base_id = new_base
-                inst.settings_spec = register_script_settings(
-                    sid, new_base, inst.settings_decl)
-        logger.info("脚本加载完成：登记 %d 个，可用 %d 个，brain 启用 %d 个",
-                    len(registered_ids),
-                    sum(1 for s in self.scripts.values() if not s.broken),
-                    len(self.active_brains))
+                inst.settings_spec = register_script_settings(sid, new_base, inst.settings_decl)
+        logger.info(
+            "脚本加载完成：登记 %d 个，可用 %d 个，brain 启用 %d 个",
+            len(registered_ids),
+            sum(1 for s in self.scripts.values() if not s.broken),
+            len(self.active_brains),
+        )
         return registered_ids
 
     def load_script(self, script_path, ctx=None):
@@ -251,8 +280,19 @@ class ScriptManager:
 
         script_id = meta["id"]
         if script_id in self.scripts:
-            logger.error("脚本 ID 冲突：%r 已被占用，拒绝加载 %s",
-                         script_id, script_path)
+            logger.error("脚本 ID 冲突：%r 已被占用，拒绝加载 %s", script_id, script_path)
+            return None
+
+        # ---- 信任边界（AUD1-1）----
+        # 非内置脚本 = 第三方：默认不导入（导入即 exec_module，等同给主程序全权限）。
+        # 拒绝时绝不执行任何脚本代码，只登记给菜单提示。
+        if script_id not in BUILTIN_SCRIPT_IDS and not self.allow_third_party:
+            self.blocked_scripts.append((script_id, str(script_path)))
+            logger.warning(
+                "[script:%s] 第三方脚本已禁用（allow_third_party_scripts=false），未加载：%s",
+                script_id,
+                script_path,
+            )
             return None
 
         # ---- 槽位需求：声明槽位与合法配置项数取大者（槽位只扩不缩）----
@@ -261,12 +301,10 @@ class ScriptManager:
             if declared_slot <= 0:
                 raise ValueError("slot_size 必须为正整数")
         except (TypeError, ValueError) as exc:
-            logger.error("脚本 %s 的 slot_size=%r 非法（%s），拒绝加载",
-                         script_path.name, meta.get("slot_size"), exc)
+            logger.error("脚本 %s 的 slot_size=%r 非法（%s），拒绝加载", script_path.name, meta.get("slot_size"), exc)
             return None
         settings_decl = meta.get("settings", {})
-        valid_count = len(validate_settings_decl(
-            script_id, settings_decl, log_warnings=False))
+        valid_count = len(validate_settings_decl(script_id, settings_decl, log_warnings=False))
         needed_slots = max(declared_slot, valid_count)
 
         # ---- 构造实例（先建对象，便于在 broken 状态下也能展示在菜单）----
@@ -298,22 +336,18 @@ class ScriptManager:
         # ---- 敏感权限知情告警（非强制，运行时不做沙箱拦截）----
         claimed = [k for k in DANGER_PERMISSIONS if bool(inst.permissions.get(k))]
         if claimed:
-            logger.warning("[script:%s] 声明了敏感权限 %s（知情声明，请确认来源可信）",
-                           script_id, claimed)
+            logger.warning("[script:%s] 声明了敏感权限 %s（知情声明，请确认来源可信）", script_id, claimed)
 
         # ---- 保证编号容量：新分配 / 原地扩展 / 搬迁；随后再注册 Spec ----
         try:
-            inst.base_id, relocated = self.allocator.ensure_capacity(
-                script_id, needed_slots)
+            inst.base_id, relocated = self.allocator.ensure_capacity(script_id, needed_slots)
         except IDAllocationError as exc:
             self._mark_broken(inst, f"编号分配失败：{exc}")
             self.scripts[script_id] = inst
             return inst
-        inst.settings_spec = register_script_settings(
-            script_id, inst.base_id, settings_decl)
+        inst.settings_spec = register_script_settings(script_id, inst.base_id, settings_decl)
         if relocated:
-            logger.warning("[script:%s] 槽位扩容后编号段搬迁至 %d，已按新编号重建设置项",
-                           script_id, inst.base_id)
+            logger.warning("[script:%s] 槽位扩容后编号段搬迁至 %d，已按新编号重建设置项", script_id, inst.base_id)
 
         # ---- 加载用户配置，并用出厂默认值补全 ----
         self.config_store.load(script_id)
@@ -333,11 +367,9 @@ class ScriptManager:
         inst.dependencies = list(deps)
         inst.missing_deps = self._check_dependencies(deps)
         if inst.missing_deps:
-            self._mark_broken(
-                inst, f"缺少依赖 {inst.missing_deps}，请先 pip install")
+            self._mark_broken(inst, f"缺少依赖 {inst.missing_deps}，请先 pip install")
             self.scripts[script_id] = inst
-            logger.error("[script:%s] 缺少第三方依赖：%s",
-                         script_id, inst.missing_deps)
+            logger.error("[script:%s] 缺少第三方依赖：%s", script_id, inst.missing_deps)
             return inst
 
         # ---- 动态导入模块 ----
@@ -357,16 +389,14 @@ class ScriptManager:
         inst.has_on_action = callable(getattr(inst.module, "on_action", None))
         inst.has_on_message = callable(getattr(inst.module, "on_message", None))
         inst.has_on_autostart = callable(getattr(inst.module, "on_autostart", None))
-        inst.has_on_autostart_stop = callable(
-            getattr(inst.module, "on_autostart_stop", None))
-        inst.has_on_autostart_menu = callable(
-            getattr(inst.module, "get_autostart_menu", None))
-        inst.has_on_autostart_action = callable(
-            getattr(inst.module, "on_autostart_action", None))
+        inst.has_on_autostart_stop = callable(getattr(inst.module, "on_autostart_stop", None))
+        inst.has_on_autostart_menu = callable(getattr(inst.module, "get_autostart_menu", None))
+        inst.has_on_autostart_action = callable(getattr(inst.module, "on_autostart_action", None))
         # 声明了接收通道却没有 on_message：告警但不阻断加载
         if inst.receive_channels and not inst.has_on_message:
-            logger.warning("[script:%s] 声明了接收通道 %s 但未实现 on_message，"
-                           "外部消息将被忽略", script_id, inst.receive_channels)
+            logger.warning(
+                "[script:%s] 声明了接收通道 %s 但未实现 on_message，外部消息将被忽略", script_id, inst.receive_channels
+            )
 
         # ---- 校验入口函数 ----
         # brain 必须有每帧入口（默认 update）；tool 可以走 on_action 自定义菜单，
@@ -374,8 +404,7 @@ class ScriptManager:
         entry = getattr(inst.module, inst.entry_func, None)
         if not callable(entry):
             if inst.type == TYPE_BRAIN or not inst.has_on_action:
-                self._mark_broken(
-                    inst, f"入口函数 {inst.entry_module}:{inst.entry_func} 不存在或不可调用")
+                self._mark_broken(inst, f"入口函数 {inst.entry_module}:{inst.entry_func} 不存在或不可调用")
                 self.scripts[script_id] = inst
                 logger.error("[script:%s] %s", script_id, inst.last_error)
                 return inst
@@ -396,16 +425,15 @@ class ScriptManager:
             for warning in inst.autostart.get("warnings", ()):
                 logger.warning("[script:%s] autostart 声明：%s", script_id, warning)
             if inst.autostart.get("error"):
-                logger.warning("[script:%s] 自启动不可用：%s",
-                               script_id, inst.autostart["error"])
+                logger.warning("[script:%s] 自启动不可用：%s", script_id, inst.autostart["error"])
 
         self.scripts[script_id] = inst
 
         # ---- 注册外部消息接收通道（MessageHub 懒启动监听）----
         if inst.receive_channels and inst.has_on_message:
             self.hub.register(
-                script_id, inst.receive_channels,
-                lambda c, ch, pl, _mod=inst.module: _mod.on_message(c, ch, pl))
+                script_id, inst.receive_channels, lambda c, ch, pl, _mod=inst.module: _mod.on_message(c, ch, pl)
+            )
 
         # ---- 恢复上次启用状态（brain）----
         if inst.type == TYPE_BRAIN and saved_meta.get("enabled", False):
@@ -415,19 +443,28 @@ class ScriptManager:
         if inst.has_on_load and ctx is not None:
             self._safe_hook(inst, "on_load", ctx)
 
-        logger.info("已加载脚本：%s（id=%s, type=%s, base_id=%d, %d 项设置）",
-                    inst.name, script_id, inst.type, inst.base_id,
-                    len(inst.settings_spec))
+        logger.info(
+            "已加载脚本：%s（id=%s, type=%s, base_id=%d, %d 项设置）",
+            inst.name,
+            script_id,
+            inst.type,
+            inst.base_id,
+            len(inst.settings_spec),
+        )
         return inst
 
-    def unload_script(self, script_id, reclaim_id=True, ctx=None):
+    def unload_script(self, script_id, reclaim_id=True, ctx=None, drain_timeout: float = ACTION_DRAIN_TIMEOUT):
         """卸载脚本：停用 brain → on_disable → 落盘配置 → 移除模块 → 回收编号。
 
         配置 JSON 文件始终保留（回收策略 A）。
+        ``drain_timeout``：卸载前等待在飞动作清空的超时（秒，AUD2-11），测试可缩短。
         """
         inst = self.scripts.pop(script_id, None)
         if inst is None:
             return
+        # AUD2-11：先等在飞动作清空，再跑 on_disable / 自启 stop 钩子，
+        # 避免普通 on_action 与卸载链路并发（超时后告警继续，不卡死主线程）。
+        self._drain_running_actions(inst, timeout=drain_timeout)
         # 注销外部消息接收通道（最后一个脚本注销后 hub 自动停止监听）
         self.hub.unregister(script_id)
         # brain 先停用
@@ -437,8 +474,12 @@ class ScriptManager:
             self._safe_hook(inst, "on_disable", ctx)
         # 卸载/刷新前先停自启动服务：否则旧模块的后台监听会继续占端口，
         # 重载后的新实例再启动就撞车（只对声明了停止入口的脚本生效）。
-        if (ctx is not None and inst.module is not None and inst.autostart
-                and inst.autostart.get("stop_kind") in ("hook", "action")):
+        if (
+            ctx is not None
+            and inst.module is not None
+            and inst.autostart
+            and inst.autostart.get("stop_kind") in ("hook", "action")
+        ):
             try:
                 callback = self._autostart_callable(inst, ctx, "stop")
                 if callback is not None:
@@ -446,8 +487,7 @@ class ScriptManager:
                         callback()
                     logger.info("[script:%s] 卸载前已停止自启服务", script_id)
             except Exception:  # noqa: BLE001 - 卸载链路不允许再抛
-                logger.error("[script:%s] 卸载前停止自启服务失败", script_id,
-                             exc_info=True)
+                logger.error("[script:%s] 卸载前停止自启服务失败", script_id, exc_info=True)
         # 从 sys.modules 移除，释放模块
         pkg_unique = f"slimel_script_{script_id}"
         for mod_name in list(sys.modules):
@@ -500,8 +540,7 @@ class ScriptManager:
             logger.error("run_tool：%s 不是 tool 型脚本", script_id)
             return False
         if inst.broken or inst.module is None:
-            logger.error("run_tool：%s 处于不可用状态（%s）",
-                         script_id, inst.last_error)
+            logger.error("run_tool：%s 处于不可用状态（%s）", script_id, inst.last_error)
             return False
         try:
             getattr(inst.module, inst.entry_func)(ctx)
@@ -528,7 +567,7 @@ class ScriptManager:
     def _normalize_actions(self, raw, inst):
         """把脚本返回的多种菜单项形式统一为 dict 列表，并标注运行中状态。
         读取 running_actions 时持锁（P1-2），与 worker 线程的 add/discard 互斥。"""
-        result = []
+        result: list = []
         if not raw:
             return result
         with self._actions_lock:
@@ -570,17 +609,18 @@ class ScriptManager:
                 if not (inst.broken and inst.autostart_decl_raw):
                     continue
                 spec = {
-                    "enabled": False, "start_kind": "", "stop_kind": "",
-                    "action": "", "stop_action": "",
-                    "has_menu": False, "has_action": False,
-                    "error": inst.last_error or "脚本不可用", "delay": None,
+                    "enabled": False,
+                    "start_kind": "",
+                    "stop_kind": "",
+                    "action": "",
+                    "stop_action": "",
+                    "has_menu": False,
+                    "has_action": False,
+                    "error": inst.last_error or "脚本不可用",
+                    "delay": None,
                 }
-            start_key = (spec.get("action", "")
-                         if spec.get("start_kind") == "action"
-                         else "@autostart:start")
-            stop_key = (spec.get("stop_action", "")
-                        if spec.get("stop_kind") == "action"
-                        else "@autostart:stop")
+            start_key = spec.get("action", "") if spec.get("start_kind") == "action" else "@autostart:start"
+            stop_key = spec.get("stop_action", "") if spec.get("stop_kind") == "action" else "@autostart:stop"
             with self._actions_lock:
                 keys = {str(k) for k in inst.running_actions}
                 running_start = bool(start_key) and start_key in keys
@@ -592,25 +632,27 @@ class ScriptManager:
                 running_phase = "stop"
             else:
                 running_phase = ""
-            items.append({
-                "script_id": inst.script_id,
-                "name": inst.name,
-                "type": inst.type,
-                "broken": bool(inst.broken),
-                "tripped": bool(inst.tripped),
-                "enabled": bool(inst.enabled),
-                "error": spec.get("error", ""),
-                "default_enabled": bool(spec.get("enabled", False)),
-                "delay": spec.get("delay"),
-                "start_kind": spec.get("start_kind", ""),
-                "stop_kind": spec.get("stop_kind", ""),
-                "action": spec.get("action", ""),
-                "stop_action": spec.get("stop_action", ""),
-                "has_menu": bool(spec.get("has_menu", False)),
-                "has_action": bool(spec.get("has_action", False)),
-                "running": running,
-                "running_phase": running_phase,
-            })
+            items.append(
+                {
+                    "script_id": inst.script_id,
+                    "name": inst.name,
+                    "type": inst.type,
+                    "broken": bool(inst.broken),
+                    "tripped": bool(inst.tripped),
+                    "enabled": bool(inst.enabled),
+                    "error": spec.get("error", ""),
+                    "default_enabled": bool(spec.get("enabled", False)),
+                    "delay": spec.get("delay"),
+                    "start_kind": spec.get("start_kind", ""),
+                    "stop_kind": spec.get("stop_kind", ""),
+                    "action": spec.get("action", ""),
+                    "stop_action": spec.get("stop_action", ""),
+                    "has_menu": bool(spec.get("has_menu", False)),
+                    "has_action": bool(spec.get("has_action", False)),
+                    "running": running,
+                    "running_phase": running_phase,
+                }
+            )
         return items
 
     def get_autostart_menu(self, script_id, ctx):
@@ -624,8 +666,7 @@ class ScriptManager:
         try:
             raw = inst.module.get_autostart_menu(ctx)
         except Exception:
-            logger.error("[script:%s] get_autostart_menu 异常", script_id,
-                         exc_info=True)
+            logger.error("[script:%s] get_autostart_menu 异常", script_id, exc_info=True)
             return []
         result = self._normalize_actions(raw, inst)
         if not inst.has_on_autostart_action:
@@ -643,10 +684,14 @@ class ScriptManager:
         if not inst.has_on_action:
             logger.error("invoke_action：%s 未实现 on_action", script_id)
             return False
+        safe_ctx = GuardedCtx(ctx) if ctx is not None else ctx
         return self._submit_background(
-            inst, ctx, action_id,
-            lambda: inst.module.on_action(ctx, action_id),
-            lifecycle=self._is_lifecycle_action(inst, action_id))
+            inst,
+            safe_ctx,
+            action_id,
+            lambda: inst.module.on_action(safe_ctx, action_id),
+            lifecycle=self._is_lifecycle_action(inst, action_id),
+        )
 
     def invoke_autostart_action(self, script_id, action_id, ctx):
         """后台线程执行脚本自定义自启菜单的 ``on_autostart_action(ctx, aid)``。
@@ -659,12 +704,12 @@ class ScriptManager:
             logger.error("invoke_autostart_action：脚本 %r 不存在或未加载", script_id)
             return False
         if not inst.has_on_autostart_action:
-            logger.error("invoke_autostart_action：%s 未实现 on_autostart_action",
-                         script_id)
+            logger.error("invoke_autostart_action：%s 未实现 on_autostart_action", script_id)
             return False
+        safe_ctx = GuardedCtx(ctx) if ctx is not None else ctx
         return self._submit_background(
-            inst, ctx, action_id,
-            lambda: inst.module.on_autostart_action(ctx, action_id))
+            inst, safe_ctx, action_id, lambda: inst.module.on_autostart_action(safe_ctx, action_id)
+        )
 
     def invoke_autostart(self, script_id, ctx, phase="start", on_done=None):
         """后台线程执行自启动/停止入口（hook/action/entry），立即返回。
@@ -680,7 +725,8 @@ class ScriptManager:
         if inst is None or inst.module is None:
             logger.error("invoke_autostart：脚本 %r 不存在或未加载", script_id)
             return False
-        callback = self._autostart_callable(inst, ctx, phase)
+        safe_ctx = GuardedCtx(ctx) if ctx is not None else ctx
+        callback = self._autostart_callable(inst, safe_ctx, phase)
         if callback is None:
             logger.warning("[script:%s] 自启动 %s 没有可执行入口", script_id, phase)
             return False
@@ -693,8 +739,7 @@ class ScriptManager:
         else:
             key = ""
         key = key or f"@autostart:{phase}"
-        return self._submit_background(inst, ctx, key, callback, on_done=on_done,
-                                       lifecycle=True)
+        return self._submit_background(inst, safe_ctx, key, callback, on_done=on_done, lifecycle=True)
 
     def run_autostart_blocking(self, script_id, ctx, phase="stop"):
         """同步执行自启动/停止入口（仅退出收尾用，避免线程池已关时丢停止）。"""
@@ -746,8 +791,32 @@ class ScriptManager:
                 self._lifecycle_locks[script_id] = lock
             return lock
 
-    def _submit_background(self, inst, ctx, key, callback, on_done=None,
-                           lifecycle=False):
+    def _drain_running_actions(self, inst, timeout: float = ACTION_DRAIN_TIMEOUT) -> None:
+        """卸载/重载前等待该脚本在飞动作清空（AUD2-11）。
+
+        自动作 worker 线程调用时跳过等待（否则等自己 = 死锁）；主线程/其它线程
+        按 ``0.02s`` 轮询，超过 ``timeout`` 记 warning 后继续卸载，不卡死主线程。
+        """
+        if is_action_worker():
+            logger.debug("[script:%s] 自动作 worker 线程卸载，跳过在飞动作等待", inst.script_id)
+            return
+        deadline = time.monotonic() + timeout
+        while True:
+            with self._actions_lock:
+                if not inst.running_actions:
+                    return
+                pending = sorted(inst.running_actions)
+            if time.monotonic() >= deadline:
+                logger.warning(
+                    "[script:%s] 等待在飞动作清空超时（%.1fs），继续卸载：%s",
+                    inst.script_id,
+                    timeout,
+                    pending,
+                )
+                return
+            time.sleep(0.02)
+
+    def _submit_background(self, inst, ctx, key, callback, on_done=None, lifecycle=False):
         """动作池统一提交：防重入、记录异常、首尾刷新脚本菜单。
 
         ``on_done(ok)`` 在 finally 中执行（动作线程），用于自启动宿主同步
@@ -756,8 +825,7 @@ class ScriptManager:
         action id 不同也不会并发。
         """
         if key in inst.running_actions:
-            logger.info("[script:%s] 动作 %s 正在运行，忽略重复触发",
-                        inst.script_id, key)
+            logger.info("[script:%s] 动作 %s 正在运行，忽略重复触发", inst.script_id, key)
             return False
         with self._actions_lock:
             # 双重检查：锁内再次确认，避免两个 worker 同时通过检查
@@ -769,6 +837,7 @@ class ScriptManager:
 
         def _job():
             ok = True
+            mark_action_worker()
             try:
                 if lock is None:
                     callback()
@@ -778,17 +847,16 @@ class ScriptManager:
             except Exception as exc:
                 ok = False
                 inst.last_error = f"{type(exc).__name__}: {exc}"
-                logger.error("[script:%s] 动作 %s 执行异常",
-                             inst.script_id, key, exc_info=True)
+                logger.error("[script:%s] 动作 %s 执行异常", inst.script_id, key, exc_info=True)
             finally:
+                clear_action_worker()
                 with self._actions_lock:
                     inst.running_actions.discard(key)
                 if on_done is not None:
                     try:
                         on_done(ok)
                     except Exception:  # noqa: BLE001 - 完成回调不能炸线程池
-                        logger.error("[script:%s] 动作 %s 完成回调异常",
-                                     inst.script_id, key, exc_info=True)
+                        logger.error("[script:%s] 动作 %s 完成回调异常", inst.script_id, key, exc_info=True)
                 self._request_menu_refresh(ctx)
 
         self._action_pool.submit(_job)
@@ -820,9 +888,13 @@ class ScriptManager:
             except Exception as exc:
                 inst.fail_count += 1
                 inst.last_error = f"{type(exc).__name__}: {exc}"
-                logger.warning("[script:%s] brain 更新失败（%d/%d）：%s",
-                               inst.script_id, inst.fail_count,
-                               BRAIN_FAIL_THRESHOLD, exc)
+                logger.warning(
+                    "[script:%s] brain 更新失败（%d/%d）：%s",
+                    inst.script_id,
+                    inst.fail_count,
+                    BRAIN_FAIL_THRESHOLD,
+                    exc,
+                )
                 if inst.fail_count >= BRAIN_FAIL_THRESHOLD:
                     self._trip_breaker(inst, ctx)
 
@@ -838,8 +910,7 @@ class ScriptManager:
             # 需先修复后「刷新脚本列表」。运行期熔断（tripped）模块仍在，
             # 允许由此清除状态并重启用。
             if inst.broken and inst.module is None:
-                logger.error("[script:%s] 模块未加载成功（%s），请修复后刷新脚本列表",
-                             script_id, inst.last_error)
+                logger.error("[script:%s] 模块未加载成功（%s），请修复后刷新脚本列表", script_id, inst.last_error)
                 return False
             # 重新启用时清除加载失败标记与运行期熔断状态
             inst.broken = False
@@ -863,23 +934,25 @@ class ScriptManager:
         """返回菜单动态条目，按脚本名字典序排列。"""
         items = []
         for inst in sorted(self.scripts.values(), key=lambda s: s.name):
-            items.append({
-                "script_id": inst.script_id,
-                "label": inst.menu_label(),
-                "name": inst.name,
-                "type": inst.type,
-                "enabled": inst.enabled,
-                "broken": inst.broken,
-                "tripped": inst.tripped,
-                "missing_deps": list(inst.missing_deps),
-                "dependencies": list(inst.dependencies),
-                "danger": inst.claims_danger(),
-                "custom_menu": inst.has_custom_menu and inst.has_on_action,
-                "running": bool(inst.running_actions),
-                "permissions": dict(inst.permissions),
-                "error": inst.last_error,
-                "description": inst.description,
-            })
+            items.append(
+                {
+                    "script_id": inst.script_id,
+                    "label": inst.menu_label(),
+                    "name": inst.name,
+                    "type": inst.type,
+                    "enabled": inst.enabled,
+                    "broken": inst.broken,
+                    "tripped": inst.tripped,
+                    "missing_deps": list(inst.missing_deps),
+                    "dependencies": list(inst.dependencies),
+                    "danger": inst.claims_danger(),
+                    "custom_menu": inst.has_custom_menu and inst.has_on_action,
+                    "running": bool(inst.running_actions),
+                    "permissions": dict(inst.permissions),
+                    "error": inst.last_error,
+                    "description": inst.description,
+                }
+            )
         return items
 
     def flush_config(self):
@@ -908,16 +981,19 @@ class ScriptManager:
         inst.tripped = True
         inst.broken = False
         self._deactivate_brain(inst, ctx)
-        logger.error("[script:%s] 连续失败 %d 次，已自动熔断停用（菜单可重启用）：%s",
-                     inst.script_id, BRAIN_FAIL_THRESHOLD, inst.last_error)
+        logger.error(
+            "[script:%s] 连续失败 %d 次，已自动熔断停用（菜单可重启用）：%s",
+            inst.script_id,
+            BRAIN_FAIL_THRESHOLD,
+            inst.last_error,
+        )
 
     def _safe_hook(self, inst, hook_name, ctx):
         """调用生命周期钩子，钩子异常不影响主流程。"""
         try:
             getattr(inst.module, hook_name)(ctx)
         except Exception as exc:
-            logger.warning("[script:%s] 钩子 %s 异常：%s",
-                           inst.script_id, hook_name, exc)
+            logger.warning("[script:%s] 钩子 %s 异常：%s", inst.script_id, hook_name, exc)
 
     @staticmethod
     def _mark_broken(inst, reason):
@@ -930,8 +1006,7 @@ class ScriptManager:
         if not self.script_dir.exists():
             return []
         result = []
-        for child in sorted(self.script_dir.iterdir(),
-                            key=lambda p: p.name.lower()):
+        for child in sorted(self.script_dir.iterdir(), key=lambda p: p.name.lower()):
             if child.is_dir() and (child / "pyproject.toml").is_file():
                 result.append(child)
         return result
@@ -946,8 +1021,7 @@ class ScriptManager:
             with open(toml_path, "rb") as f:
                 raw = tomllib.load(f)
         except Exception as exc:
-            logger.error("脚本 %s 的 pyproject.toml 解析失败：%s",
-                         script_path.name, exc)
+            logger.error("脚本 %s 的 pyproject.toml 解析失败：%s", script_path.name, exc)
             return None, None
 
         tool = raw.get("tool", {}).get("slimel", {}).get("script", {})
@@ -957,14 +1031,12 @@ class ScriptManager:
 
         script_id = str(tool.get("id", "")).strip()
         if not script_id or not _ID_RE.match(script_id):
-            logger.error("脚本 %s 的 id 非法（需匹配 %s）：%r",
-                         script_path.name, _ID_RE.pattern, script_id)
+            logger.error("脚本 %s 的 id 非法（需匹配 %s）：%r", script_path.name, _ID_RE.pattern, script_id)
             return None, None
 
         stype = str(tool.get("type", TYPE_TOOL)).strip()
         if stype not in VALID_TYPES:
-            logger.error("脚本 %s 的 type 非法：%r（应为 tool/brain）",
-                         script_path.name, stype)
+            logger.error("脚本 %s 的 type 非法：%r（应为 tool/brain）", script_path.name, stype)
             return None, None
 
         # entry：缺省时 tool→"目录名:run"，brain→"目录名:update"。
@@ -974,8 +1046,7 @@ class ScriptManager:
         entry = str(tool.get("entry", "")).strip()
         if entry:
             if ":" not in entry:
-                logger.error("脚本 %s 的 entry 需为 '模块:函数' 格式：%r",
-                             script_path.name, entry)
+                logger.error("脚本 %s 的 entry 需为 '模块:函数' 格式：%r", script_path.name, entry)
                 return None, None
             entry_module, entry_func = entry.split(":", 1)
             entry_module = entry_module.strip() or script_id
@@ -984,19 +1055,16 @@ class ScriptManager:
 
         permissions = tool.get("permissions", {})
         if not isinstance(permissions, dict):
-            logger.warning("脚本 %s 的 permissions 不是表（%r），按无权限声明处理",
-                           script_path.name, permissions)
+            logger.warning("脚本 %s 的 permissions 不是表（%r），按无权限声明处理", script_path.name, permissions)
             permissions = {}
         settings_decl = tool.get("settings", {})
         if not isinstance(settings_decl, dict):
-            logger.warning("脚本 %s 的 settings 不是表（%r），按无配置项处理",
-                           script_path.name, settings_decl)
+            logger.warning("脚本 %s 的 settings 不是表（%r），按无配置项处理", script_path.name, settings_decl)
             settings_decl = {}
         # 自启动声明：[tool.slimel.script.autostart]（缺省=脚本不参与自启动）
         autostart_decl = tool.get("autostart", None)
         if autostart_decl is not None and not isinstance(autostart_decl, dict):
-            logger.warning("脚本 %s 的 autostart 不是表（%r），按未登记处理",
-                           script_path.name, autostart_decl)
+            logger.warning("脚本 %s 的 autostart 不是表（%r），按未登记处理", script_path.name, autostart_decl)
             autostart_decl = None
         # 外部消息接收通道：[tool.slimel.script.receive] channels=[...]
         receive = tool.get("receive", {})
@@ -1037,8 +1105,8 @@ class ScriptManager:
                 sys.modules.pop(mod_name, None)
 
         spec = importlib.util.spec_from_file_location(
-            pkg_unique, init_path,
-            submodule_search_locations=[str(inst.path)])
+            pkg_unique, init_path, submodule_search_locations=[str(inst.path)]
+        )
         if spec is None or spec.loader is None:
             raise ScriptLoadError("无法构造模块 spec")
         module = importlib.util.module_from_spec(spec)
@@ -1091,6 +1159,7 @@ class ScriptManager:
         if not requires:
             return ""
         from .. import __version__ as current
+
         match = _VER_RE.match(str(requires))
         if not match:
             return f"requires_slimel={requires!r} 无法解析，已忽略版本检查"
@@ -1100,13 +1169,12 @@ class ScriptManager:
         ok = {
             ">=": cur_tuple >= need_tuple,
             "<=": cur_tuple <= need_tuple,
-            ">":  cur_tuple > need_tuple,
-            "<":  cur_tuple < need_tuple,
+            ">": cur_tuple > need_tuple,
+            "<": cur_tuple < need_tuple,
             "==": cur_tuple == need_tuple,
-            "=":  cur_tuple == need_tuple,
+            "=": cur_tuple == need_tuple,
             "!=": cur_tuple != need_tuple,
         }.get(op, True)
         if not ok:
-            return (f"要求 slimel {op}{need}，当前为 {current}，"
-                    f"可能存在兼容性问题")
+            return f"要求 slimel {op}{need}，当前为 {current}，可能存在兼容性问题"
         return ""

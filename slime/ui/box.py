@@ -8,6 +8,7 @@
 逐字一致；C8 可选图标主题只改 leading/trailing 宽度，布局公式不动。
 Layer0：只依赖标准库。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -49,9 +50,7 @@ def panel_half_size(
     各行半高累计 + 上下 padding。
     """
     hw = max(max_label_w * 0.5 + pad, eye_dx + pad, min_hw)
-    hh = (item_h * height_item_factor
-          + row_count * item_h * 0.5
-          + pad * height_pad_factor)
+    hh = item_h * height_item_factor + row_count * item_h * 0.5 + pad * height_pad_factor
     return hw, hh
 
 

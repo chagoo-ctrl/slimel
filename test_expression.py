@@ -7,8 +7,11 @@
 - 常量集合与默认值符合契约；finalize 幂等。
 运行：python test_expression.py
 """
+
 from slime.behavior.expression import (
-    VALID_EXPRESSIONS, DEFAULT_EXPRESSION, finalize_expression,
+    VALID_EXPRESSIONS,
+    DEFAULT_EXPRESSION,
+    finalize_expression,
 )
 
 errors = []
@@ -30,8 +33,7 @@ _MISSING = object()
 
 
 def test_constants():
-    check(VALID_EXPRESSIONS == {"normal", "squeeze", "hollow"},
-          "合法集合恰为 normal/squeeze/hollow")
+    check(VALID_EXPRESSIONS == {"normal", "squeeze", "hollow"}, "合法集合恰为 normal/squeeze/hollow")
     check(DEFAULT_EXPRESSION == "normal", "默认表情为 normal")
 
 
@@ -46,15 +48,13 @@ def test_invalid_fallback():
     for bad in ("angry", "", "NORMAL", None, 0, 3.14):
         ctx = _Ctx(bad)
         finalize_expression(ctx)
-        check(ctx.expression == DEFAULT_EXPRESSION,
-              f"非法值 {bad!r} 回退 {DEFAULT_EXPRESSION}")
+        check(ctx.expression == DEFAULT_EXPRESSION, f"非法值 {bad!r} 回退 {DEFAULT_EXPRESSION}")
 
 
 def test_missing_attr_fallback():
     ctx = _Ctx(_MISSING)
     finalize_expression(ctx)
-    check(getattr(ctx, "expression", None) == DEFAULT_EXPRESSION,
-          "缺失 expression 属性时补默认值")
+    check(getattr(ctx, "expression", None) == DEFAULT_EXPRESSION, "缺失 expression 属性时补默认值")
 
 
 def test_idempotent():

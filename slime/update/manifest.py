@@ -1,4 +1,5 @@
 """更新清单模型与解析。"""
+
 from __future__ import annotations
 
 import json
@@ -83,11 +84,19 @@ class Component:
         if restart not in ("core", "reload", "none"):
             raise ManifestError(f"非法 restart：{restart!r}")
         return cls(
-            id=cid, version=version, url=url, sha256=sha.lower(), size=size,
-            signature=data.get("signature"), requires_slimel=requires,
-            restart=restart, notes=str(data.get("notes") or ""),
-            plain_sha256=plain_sha.lower(), plain_size=plain_size,
-            encrypted=encrypted, package_format=package_format,
+            id=cid,
+            version=version,
+            url=url,
+            sha256=sha.lower(),
+            size=size,
+            signature=data.get("signature"),
+            requires_slimel=requires,
+            restart=restart,
+            notes=str(data.get("notes") or ""),
+            plain_sha256=plain_sha.lower(),
+            plain_size=plain_size,
+            encrypted=encrypted,
+            package_format=package_format,
         )
 
 
@@ -123,16 +132,15 @@ class Manifest:
             schema=schema,
             channel=str(data.get("channel") or "stable"),
             generated_at=str(data.get("generated_at") or ""),
-            core=core, scripts=scripts,
+            core=core,
+            scripts=scripts,
             min_supported=data.get("min_supported"),
-            revoked=revoked, key_id=data.get("key_id"),
+            revoked=revoked,
+            key_id=data.get("key_id"),
         )
 
     def is_revoked(self, component_id: str, version: str) -> bool:
-        return any(
-            str(x.get("id")) == component_id and str(x.get("version")) == version
-            for x in self.revoked
-        )
+        return any(str(x.get("id")) == component_id and str(x.get("version")) == version for x in self.revoked)
 
 
 def parse_manifest(data: bytes | str | dict[str, Any]) -> Manifest:

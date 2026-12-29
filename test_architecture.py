@@ -8,6 +8,7 @@ ctx 幽灵字段、主窗口体量的回归都会在这里变红。对应 v0.1.1
     python test_architecture.py
     pytest test_architecture.py -v
 """
+
 import ast
 import sys
 from pathlib import Path
@@ -27,16 +28,22 @@ PKG = ROOT / "slime"
 #   Layer 3：组合根 slime_ball.py（包外）；包内仅 SCRIPT_BRIDGE_MODULES 可接 script
 # ---------------------------------------------------------------------------
 LAYER0 = {
-    "config", "physics", "boundary", "particles", "states",
-    "containers", "gfx",
+    "config",
+    "physics",
+    "boundary",
+    "particles",
+    "states",
+    "containers",
+    "gfx",
     # ui 通用界面内核（U-C1 起）：与 gfx/menu 同为 Layer0，只用 QtCore/QtGui、禁 QtWidgets，
     # 只许向下依赖 gfx/config，不依赖业务模块。
     "ui",
+    # 统一日志与崩溃记录（AUD2-5）：纯标准库，无内部依赖，登记为 Layer0 叶子。
+    "logging_setup",
 }
 SHAPES_SUBMODULES = {"geometry", "deform", "boolean", "path", "__init__"}
 # 阶段三：capture/cursor_capture/lens/frame_sources 归并为 vision 子包（见 slime/vision/）。
-LAYER2 = {"vision", "render", "behavior", "legacy",
-          "script_host", "input_router", "autostart", "runtime", "update"}
+LAYER2 = {"vision", "render", "behavior", "legacy", "script_host", "input_router", "autostart", "runtime", "update"}
 # 阶段一：脚本宿主 UI 协调层。它需要同时接 slime.script（PipInstaller）与菜单
 # UI（经 ctx.menu 鸭子调用），而 script 子包被隔离、只许依赖 config，故该协调层
 # 刻意放在 script 包**之外**（slime/script_host.py，Layer2）。它是主体包内唯一
@@ -44,8 +51,7 @@ LAYER2 = {"vision", "render", "behavior", "legacy",
 SCRIPT_BRIDGE_MODULES = {"slime.script_host"}
 # D7：旧的散落顶层门面（menu/renderer/demo/wander/interaction/eye）已合并为唯一
 # 门面 legacy.py，这些旧文件不得回流（test_legacy_module_is_reexport_facade 看守）。
-REMOVED_FACADES = ("menu.py", "renderer.py", "demo.py", "wander.py",
-                   "interaction.py", "eye.py")
+REMOVED_FACADES = ("menu.py", "renderer.py", "demo.py", "wander.py", "interaction.py", "eye.py")
 # gfx 通用绘制地基（F7）：Layer0 最底层，只许依赖 PySide6 的 QtCore/QtGui，
 # 禁止 QtWidgets、禁止 import 任何 slime.* 业务模块（变异此约束应变红）。
 GFX_DIR = PKG / "gfx"
@@ -94,15 +100,13 @@ def internal_imports(path: Path):
     return out
 
 
-
 def _type_checking_import_nodes(tree):
     """返回位于 ``if TYPE_CHECKING:`` 块内的 import 节点 id 集合。
     这些导入仅供静态类型检查器、运行时不执行，不构成真实依赖，因此分层方向、
     叶子禁 QtWidgets、包内相对导入等架构规则均应忽略它们。"""
     skip = set()
     for top in tree.body:
-        if isinstance(top, ast.If) and isinstance(top.test, ast.Name) \
-                and top.test.id == "TYPE_CHECKING":
+        if isinstance(top, ast.If) and isinstance(top.test, ast.Name) and top.test.id == "TYPE_CHECKING":
             for sub in ast.walk(top):
                 if isinstance(sub, (ast.Import, ast.ImportFrom)):
                     skip.add(id(sub))
@@ -112,8 +116,8 @@ def _type_checking_import_nodes(tree):
 def runtime_import_nodes(tree):
     """遍历出所有「运行时真实执行」的 import 节点（排除 TYPE_CHECKING 块）。"""
     skip = _type_checking_import_nodes(tree)
-    return [n for n in ast.walk(tree)
-            if isinstance(n, (ast.Import, ast.ImportFrom)) and id(n) not in skip]
+    return [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) and id(n) not in skip]
+
 
 def body_module_files():
     """主体模块文件（slime/ 包下，排除整个 script 子包）。"""
@@ -214,12 +218,13 @@ def test_script_host_is_the_only_script_bridge():
     script_deps = {d for d in deps if d == "slime.script" or d.startswith("slime.script.")}
     assert script_deps <= {"slime.script.installer"}, (
         "script_host 只允许依赖 slime.script.installer（PipInstaller），引擎能力"
-        "应经 ctx.script_mgr 鸭子调用，实际依赖：" + ", ".join(sorted(script_deps)))
+        "应经 ctx.script_mgr 鸭子调用，实际依赖：" + ", ".join(sorted(script_deps))
+    )
 
 
 def test_package_acyclic():
     """受维护代码（主体 + script 框架）内部顶层依赖无环。
-    注意：slime/script/scripts/ 下是用户脚本（第三方业务脚本等），按范围铁律不属
+    注意：slime/script/scripts/ 下是用户脚本，按范围铁律不属
     主体打磨范围、其包内互引不纳入此护栏。"""
     graph = {}
     for path in PKG.rglob("*.py"):
@@ -342,19 +347,23 @@ def test_config_double_write_consistency():
     """config：顶层 dataclass 字段（除联邦聚合切片）== SETTINGS.key；
     聚合切片(ui)字段不与顶层撞名；U-C5 后不得残留旧扁平兼容门面；id 唯一且全局升序。"""
     import os
+
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     import importlib
+
     cfg_mod = importlib.import_module("slime.config")
     from dataclasses import fields
     from slime.ui.config import UILayout, UITheme
+
     # 联邦聚合切片字段：其字段定义在子 dataclass 内，不占顶层 SETTINGS 键。
     AGGREGATE_SLICE_FIELDS = {"ui"}
     all_field_names = {f.name for f in fields(cfg_mod.SlimeConfig)}
     dataclass_keys = all_field_names - AGGREGATE_SLICE_FIELDS
     spec_keys = {s.key for s in cfg_mod.SETTINGS}
-    assert dataclass_keys == spec_keys, (
-        "config 双写不一致：仅 dataclass 有=%s；仅 SETTINGS 有=%s"
-        % (sorted(dataclass_keys - spec_keys), sorted(spec_keys - dataclass_keys)))
+    assert dataclass_keys == spec_keys, "config 双写不一致：仅 dataclass 有=%s；仅 SETTINGS 有=%s" % (
+        sorted(dataclass_keys - spec_keys),
+        sorted(spec_keys - dataclass_keys),
+    )
     assert "ui" in all_field_names, "SlimeConfig 应持有 ui 聚合切片"
     # ui 切片字段名不得与顶层 SETTINGS 键撞名（避免读取歧义）。
     slice_keys = {f.name for f in fields(UILayout)} | {f.name for f in fields(UITheme)}
@@ -382,33 +391,32 @@ SLIME_BALL_MAX_METHODS = 61  # SlimeBall 类内全部方法数（含下划线私
 def _slime_ball_class():
     src = (ROOT / "slime_ball.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
-    cls = next(n for n in tree.body
-               if isinstance(n, ast.ClassDef) and n.name == "SlimeBall")
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SlimeBall")
     return src, tree, cls
 
 
 def test_slime_ball_line_cap():
     src, _, _ = _slime_ball_class()
     n = len(src.splitlines())
-    assert n <= SLIME_BALL_MAX_LINES, (
-        f"slime_ball.py 行数 {n} 超过上限 {SLIME_BALL_MAX_LINES}（只许减不许增）")
+    assert n <= SLIME_BALL_MAX_LINES, f"slime_ball.py 行数 {n} 超过上限 {SLIME_BALL_MAX_LINES}（只许减不许增）"
 
 
 def test_slime_ball_method_cap():
     _, _, cls = _slime_ball_class()
     methods = [n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    assert len(methods) <= SLIME_BALL_MAX_METHODS, (
-        f"SlimeBall 方法数 {len(methods)} 超过上限 {SLIME_BALL_MAX_METHODS}")
+    assert len(methods) <= SLIME_BALL_MAX_METHODS, f"SlimeBall 方法数 {len(methods)} 超过上限 {SLIME_BALL_MAX_METHODS}"
 
 
 def test_ctx_no_ghost_fields():
     """外部主体模块经 ctx.xxx 访问的属性必须已初始化/为方法/为 Qt 内建。
     实现单一来源：复用 tools/ctx_contract.py 的 AST 扫描（阶段 3.2）。"""
     import sys
+
     tools_dir = str(ROOT / "tools")
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import ctx_contract
+
     ghosts = ctx_contract.find_ghosts()
     assert not ghosts, "外部模块访问了未初始化的 ctx 幽灵字段：" + ", ".join(ghosts)
 
@@ -420,13 +428,9 @@ def test_package_internal_imports_are_relative():
     for path in PKG.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in runtime_import_nodes(tree):
-            if (isinstance(node, ast.ImportFrom)
-                    and node.level == 0
-                    and node.module
-                    and node.module.startswith("slime")):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module and node.module.startswith("slime"):
                 violations.append(f"{module_name(path)} 绝对导入 {node.module}")
     assert not violations, "包内必须用相对导入：" + ", ".join(violations)
-
 
 
 # ---- 阶段 C：ui 菜单黑盒分层护栏（C10，变异任一约束都必须变红）----
@@ -490,16 +494,18 @@ def test_legacy_module_is_reexport_facade():
         if isinstance(node, ast.ImportFrom) and node.module == "__future__":
             continue
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            if isinstance(node, ast.ImportFrom) and node.level > 0 \
-                    and _resolve_relative(path, node.level, node.module) == "slime.ui.menu.view":
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.level > 0
+                and _resolve_relative(path, node.level, node.module) == "slime.ui.menu.view"
+            ):
                 reexports_slime_menu = any(a.name == "SlimeMenu" for a in node.names)
             continue
         if isinstance(node, ast.Assign):
             targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
             assert targets == ["__all__"], f"门面只许赋值 __all__，出现 {targets}"
             continue
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
-                and isinstance(node.value.value, str):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             continue  # 模块 docstring
         raise AssertionError(f"门面模块出现可执行结构：{type(node).__name__}")
     assert reexports_slime_menu, "legacy 门面必须从 slime.ui.menu.view re-export SlimeMenu"
@@ -527,16 +533,18 @@ def test_body_annotation_coverage():
         for f in ast.walk(tree):
             if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            params = [a for a in (f.args.posonlyargs + f.args.args
-                                  + f.args.kwonlyargs) if a.arg not in ("self", "cls")]
+            params = [a for a in (f.args.posonlyargs + f.args.args + f.args.kwonlyargs) if a.arg not in ("self", "cls")]
             slots = len(params) + 1
             got = sum(a.annotation is not None for a in params) + (f.returns is not None)
-            ft += got; fn += slots
-        total += fn; have += ft
+            ft += got
+            fn += slots
+        total += fn
+        have += ft
         if fn:
             per_file[module_name(path)] = ft / fn
     ratio = have / total if total else 1.0
     assert ratio >= 0.90, f"主体类型注解覆盖率 {ratio:.1%} < 90%"
+
 
 ALL_TESTS = [
     test_layer0_leaves_no_upward_imports,

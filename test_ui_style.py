@@ -5,6 +5,7 @@
 menu_item_cascade 逐项复现 UITheme 现状取值、style.py 零 QtGui 依赖。
 运行：python test_ui_style.py
 """
+
 import ast
 import os
 
@@ -18,6 +19,8 @@ from slime.ui.style import (
 )
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -27,8 +30,7 @@ def test_layer_precedence():
     # 每个键只在「预期获胜层及以下」出现，逐层验证 defaults < parent <
     # theme.normal < theme.pseudo < inline。
     cascade = Cascade(
-        defaults={"n": {"d": "default", "p": "default", "t": "default",
-                        "tp": "default", "i": "default"}},
+        defaults={"n": {"d": "default", "p": "default", "t": "default", "tp": "default", "i": "default"}},
         theme={
             ("n", "normal"): {"t": "theme", "tp": "theme", "i": "theme"},
             ("n", "hover"): {"tp": "hover"},
@@ -88,9 +90,10 @@ def test_menu_item_cascade_matches_theme():
     check(normal["stroke_width"] == theme.text_stroke_width_screen, "描边宽")
     check(normal["shadow_offset"] == theme.text_shadow_offset_screen, "投影偏移")
     # 默认描边开且宽 1.5>0 -> enabled
-    check(normal["stroke_enabled"] == (theme.text_stroke_enabled
-                                      and theme.text_stroke_width_screen > 0),
-          "stroke_enabled 与历史 (enabled and width>0) 一致")
+    check(
+        normal["stroke_enabled"] == (theme.text_stroke_enabled and theme.text_stroke_width_screen > 0),
+        "stroke_enabled 与历史 (enabled and width>0) 一致",
+    )
     # hover 只换文字颜色/alpha，其余从 normal 继承
     check(hover["text_color"] == tuple(theme.text_color_hover), "hover 文字色")
     check(hover["text_alpha"] == theme.text_alpha_hover, "hover alpha")

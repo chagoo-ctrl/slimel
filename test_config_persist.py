@@ -3,10 +3,10 @@
 覆盖：白名单、类型校验、范围钳位、字符串枚举、损坏/超长文件容错、
 原子写、重启后回填（含折射开关）。
 """
+
 from __future__ import annotations
 
 import json
-import sys
 import tempfile
 from pathlib import Path
 
@@ -21,8 +21,7 @@ def main() -> int:
 
     def check(name, ok, detail=""):
         stats["total"] += 1
-        print(("  [PASS] " if ok else "  [FAIL] ") + name
-              + (f"：{detail}" if detail and not ok else ""))
+        print(("  [PASS] " if ok else "  [FAIL] ") + name + (f"：{detail}" if detail and not ok else ""))
         if not ok:
             failures.append(name)
 
@@ -60,8 +59,7 @@ def main() -> int:
 
     # 类型与钳位
     save_pref(path, "refract_lens_strength", 9.9)
-    check("浮点超上界钳位", load_prefs(path)["refract_lens_strength"] == 1.0,
-          load_prefs(path))
+    check("浮点超上界钳位", load_prefs(path)["refract_lens_strength"] == 1.0, load_prefs(path))
     save_pref(path, "refract_lens_strength", -3)
     check("负值钳到 0", load_prefs(path)["refract_lens_strength"] == 0.0)
     check("int 接受整数", save_pref(path, "mirror_cursor_interval_ms", 120) is True)
@@ -73,13 +71,18 @@ def main() -> int:
     check("capture_mode 非法", save_pref(path, "capture_mode", "bogus") is False)
 
     # 手工写入脏数据：load 清洗
-    path.write_text(json.dumps({
-        "refract_enabled": 1,
-        "capture_interval_ms": "fast",
-        "capture_mode": "affinity",
-        "unknown": 5,
-        "edge_table_samples": 1,
-    }), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {
+                "refract_enabled": 1,
+                "capture_interval_ms": "fast",
+                "capture_mode": "affinity",
+                "unknown": 5,
+                "edge_table_samples": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
     clean = load_prefs(path)
     check("脏数据只留合法项", clean == {"capture_mode": "affinity"}, clean)
 
@@ -102,10 +105,13 @@ def main() -> int:
     applied2 = apply_prefs(cfg2, {"no_such_key": 1, "edge_table_samples": 1})
     check("apply 忽略非法键", applied2 == [], applied2)
 
-    print("\n===== 配置偏好测试：%d 项，%d 通过 / %d 失败 ====="
-          % (stats["total"], stats["total"] - len(failures), len(failures)))
-    return 1 if failures else 0
+    print(
+        "\n===== 配置偏好测试：%d 项，%d 通过 / %d 失败 ====="
+        % (stats["total"], stats["total"] - len(failures), len(failures))
+    )
+    assert not failures, failures
+    return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def test_test_config_persist():
+    main()

@@ -11,15 +11,16 @@
 本模块只读 ``ctx.script_mgr.get_autostart_items()`` 与宿主状态，不 import
 脚本引擎、不 import 主窗口（TYPE_CHECKING 仅注解）。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, List, Tuple
 
-from .boot import (STATUS_DISABLED, STATUS_ENABLED, STATUS_ERROR,
-                   STATUS_STALE, STATUS_UNSUPPORTED)
+from .boot import STATUS_ENABLED, STATUS_ERROR, STATUS_STALE, STATUS_UNSUPPORTED
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
+
     from .host import AutostartHost
 
 # 菜单条目形态（与 script_host / ui.menu.builder 保持一致）
@@ -34,11 +35,9 @@ def _system_boot_item(host: "AutostartHost", ctx: "SlimeBall") -> MenuItem:
     if status == STATUS_ERROR:
         return ("⚠ 开机启动不可用（详见日志）", None)
     if status == STATUS_STALE:
-        return ("⚠ 开机启动路径已失效，点此修复",
-                lambda target=ctx: host.toggle_system_boot(target))
+        return ("⚠ 开机启动路径已失效，点此修复", lambda target=ctx: host.toggle_system_boot(target))
     mark = "✓" if status == STATUS_ENABLED else "○"
-    return (f"{mark} 开机启动 Slime（登录后自动运行）",
-            lambda target=ctx: host.toggle_system_boot(target))
+    return (f"{mark} 开机启动 Slime（登录后自动运行）", lambda target=ctx: host.toggle_system_boot(target))
 
 
 def build_menu(host: "AutostartHost", ctx: "SlimeBall") -> List[MenuItem]:
@@ -48,8 +47,7 @@ def build_menu(host: "AutostartHost", ctx: "SlimeBall") -> List[MenuItem]:
         _system_boot_item(host, ctx),
         ("— 脚本（随 Slime 启动）：点行切换", None),
     ]
-    records = sorted(ctx.script_mgr.get_autostart_items(),
-                     key=lambda item: str(item.get("name", "")))
+    records = sorted(ctx.script_mgr.get_autostart_items(), key=lambda item: str(item.get("name", "")))
     if not records:
         items.append(("（没有脚本声明自启动）", None))
 
@@ -64,45 +62,49 @@ def build_menu(host: "AutostartHost", ctx: "SlimeBall") -> List[MenuItem]:
             continue
 
         mark = "✓" if host.is_enabled(ctx, sid) else "○"
-        items.append((
-            f"{mark} 自动启动：{name}",
-            lambda target_ctx=ctx, target_sid=sid: host.toggle(target_ctx, target_sid),
-        ))
+        items.append(
+            (
+                f"{mark} 自动启动：{name}",
+                lambda target_ctx=ctx, target_sid=sid: host.toggle(target_ctx, target_sid),
+            )
+        )
 
         phase = item.get("running_phase", "")
         if phase == "stop":
             items.append((f"⏳ 正在停止：{name}", None))
         elif host.is_started(sid):
             if item.get("stop_kind"):
-                items.append((
-                    f"■ 停止：{name}",
-                    lambda target_ctx=ctx, target_sid=sid: host.stop(
-                        target_ctx, target_sid),
-                ))
+                items.append(
+                    (
+                        f"■ 停止：{name}",
+                        lambda target_ctx=ctx, target_sid=sid: host.stop(target_ctx, target_sid),
+                    )
+                )
             else:
                 items.append((f"✓ 已启动（本次）：{name}", None))
         elif item.get("running") or phase == "start":
             items.append((f"⏳ 正在启动：{name}", None))
         else:
-            items.append((
-                f"▶ 本次启动：{name}",
-                lambda target_ctx=ctx, target_sid=sid: host.start_once(
-                    target_ctx, target_sid),
-            ))
+            items.append(
+                (
+                    f"▶ 本次启动：{name}",
+                    lambda target_ctx=ctx, target_sid=sid: host.start_once(target_ctx, target_sid),
+                )
+            )
 
         if item.get("has_menu"):
-            items.append((
-                f"▤ {name} · 自启菜单",
-                ("submenu", host.build_script_menu(ctx, sid)),
-            ))
+            items.append(
+                (
+                    f"▤ {name} · 自启菜单",
+                    ("submenu", host.build_script_menu(ctx, sid)),
+                )
+            )
 
-    items.append(("— 刷新自启动列表",
-                  lambda target_ctx=ctx: host.refresh(target_ctx)))
+    items.append(("— 刷新自启动列表", lambda target_ctx=ctx: host.refresh(target_ctx)))
     return items
 
 
-def build_script_menu(host: "AutostartHost", ctx: "SlimeBall",
-                      script_id: str) -> List[MenuItem]:
+def build_script_menu(host: "AutostartHost", ctx: "SlimeBall", script_id: str) -> List[MenuItem]:
     """构建脚本自带的 ``get_autostart_menu`` 动作子页。
 
     没有实现 ``on_autostart_action`` 时全部置灰（只读展示），避免点击无效果。
@@ -117,9 +119,9 @@ def build_script_menu(host: "AutostartHost", ctx: "SlimeBall",
         if not action_id:
             continue
         if action.get("enabled", True):
-            callback = (lambda target_ctx=ctx, target_sid=script_id,
-                               target_action=action_id:
-                        host.run_script_action(target_ctx, target_sid, target_action))
+            callback = lambda target_ctx=ctx, target_sid=script_id, target_action=action_id: host.run_script_action(
+                target_ctx, target_sid, target_action
+            )
         else:
             callback = None
         items.append((label, callback))

@@ -14,38 +14,42 @@ springs / busy_wave / expression，最后 host（host 依赖前述全部模块�
 
 加新动效/形变/控制器只改本包，不改 slime_ball.py（见 docs/BEHAVIOR_GUIDE.md）。
 """
+
 from __future__ import annotations
 
 # 1) body 必须最先（轮廓/形变是 eye 等的底层依赖）。具名导入而非
 #    ``from . import body``，避免被静态依赖护栏解析成包自环。
 from .body import (
-    build_body_path,
-    build_teardrop_path,
-    build_combined_body_path,
     begin_body_path_cache,
+    build_body_path,
+    build_combined_body_path,
+    build_teardrop_path,
     end_body_path_cache,
 )
+from .busy_wave import update_busy_wave
+
 # 2) 自主控制器
-from .controllers import Demo, WanderController, SEQUENCE
+from .controllers import SEQUENCE, Demo, WanderController
+
 # 3) 每帧反馈与眼睛/弹簧/忙碌波/表情
 from .effects import (
     _shape_normalized_dist,
-    compute_membrane,
-    update_wake,
-    update_ripples,
     check_membrane_crossing,
+    compute_membrane,
     emit_interaction_particles,
+    update_ripples,
+    update_wake,
 )
-from .eye import update_eye_base, finalize_eyes
-from .springs import smooth_membrane_springs
-from .busy_wave import update_busy_wave
 from .expression import (
-    VALID_EXPRESSIONS,
     DEFAULT_EXPRESSION,
+    VALID_EXPRESSIONS,
     finalize_expression,
 )
+from .eye import finalize_eyes, update_eye_base
+
 # 4) 编排宿主最后（依赖以上全部）
 from .host import BehaviorHost
+from .springs import smooth_membrane_springs
 
 __all__ = [
     # host

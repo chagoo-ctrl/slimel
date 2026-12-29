@@ -10,6 +10,7 @@
 - 源码护栏：menu_paint 只用 QtCore/QtGui（禁 QtWidgets）、只向下依赖 gfx/ui 内核。
 运行：python test_ui_menu_paint.py
 """
+
 import ast
 import os
 
@@ -32,6 +33,8 @@ from slime.ui.menu.menu_paint import (
 )
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -53,9 +56,10 @@ def test_resolve_styles_matches_theme():
     check(n0["text_color"] == theme.text_color_normal, "normal 文字色")
     check(n0["text_alpha"] == theme.text_alpha_normal, "normal alpha")
     check(n0["stroke_width"] == theme.text_stroke_width_screen, "描边宽度继承")
-    check(n0["stroke_enabled"] == (theme.text_stroke_enabled
-                                   and theme.text_stroke_width_screen > 0),
-          "stroke 门 = enabled 且 width>0")
+    check(
+        n0["stroke_enabled"] == (theme.text_stroke_enabled and theme.text_stroke_width_screen > 0),
+        "stroke 门 = enabled 且 width>0",
+    )
     # hover 行：只覆盖文字色/alpha
     h = styles[1]
     check(h["text_color"] == theme.text_color_hover, "hover 文字色")
@@ -69,8 +73,7 @@ def test_resolve_independence():
     s1 = resolve_menu_styles(cascade, 2, 0)
     s1[0]["text_alpha"] = -999
     s2 = resolve_menu_styles(cascade, 2, 0)
-    check(s2[0]["text_alpha"] == UITheme().text_alpha_hover,
-          "改某次解析结果不污染后续解析（行0为 hover）")
+    check(s2[0]["text_alpha"] == UITheme().text_alpha_hover, "改某次解析结果不污染后续解析（行0为 hover）")
 
 
 def test_shared_effects():
@@ -81,27 +84,27 @@ def test_shared_effects():
     pen, shadow, off = shared_effects(normal, amt)
     check(pen is not None, "默认描边开启→有笔")
     check(abs(pen.widthF() - theme.text_stroke_width_screen) < 1e-9, "描笔宽度")
-    check(pen.color().alpha() == int(theme.text_stroke_alpha * amt),
-          "描边 alpha=满额×开合度")
+    check(pen.color().alpha() == int(theme.text_stroke_alpha * amt), "描边 alpha=满额×开合度")
     check(shadow is None and off == (0.0, 0.0), "默认投影关→无投影色")
     # 切到投影主题
     theme2 = UITheme(text_stroke_enabled=False, text_shadow_enabled=True)
     normal2 = resolve_menu_styles(menu_item_cascade(theme2), 1, -1)[0]
     pen2, shadow2, off2 = shared_effects(normal2, 1.0)
     check(pen2 is None, "关描边→无笔")
-    check(shadow2 is not None and shadow2.alpha() == theme2.text_shadow_alpha,
-          "投影色 alpha")
-    check(off2 == (theme2.text_shadow_offset_screen, theme2.text_shadow_offset_screen),
-          "投影偏移=(off, off)")
+    check(shadow2 is not None and shadow2.alpha() == theme2.text_shadow_alpha, "投影色 alpha")
+    check(off2 == (theme2.text_shadow_offset_screen, theme2.text_shadow_offset_screen), "投影偏移=(off, off)")
 
 
 class _RecordingPainter:
     """最小 painter 桩：记录调用，绘制门测试用。"""
+
     def __init__(self):
         self.calls = []
+
     def __getattr__(self, name):
         def _rec(*a, **k):
             self.calls.append(name)
+
         return _rec
 
 
@@ -109,9 +112,17 @@ def test_draw_gate_touches_nothing():
     cascade = menu_item_cascade(UITheme())
     lat = RowLattice(0.0, 0.0, 50.0, 40.0, 20.0, 10.0, 2)
     rec = _RecordingPainter()
-    paint_menu_text(rec, nodes=[MenuNode.action("a"), MenuNode.action("b")],
-                    lattice=lat, S=2.0, font=QFont(), fm=QFontMetrics(QFont()),
-                    cascade=cascade, open_amount=DRAW_MIN_OPEN, hover_index=-1)
+    paint_menu_text(
+        rec,
+        nodes=[MenuNode.action("a"), MenuNode.action("b")],
+        lattice=lat,
+        S=2.0,
+        font=QFont(),
+        fm=QFontMetrics(QFont()),
+        cascade=cascade,
+        open_amount=DRAW_MIN_OPEN,
+        hover_index=-1,
+    )
     check(rec.calls == [], "开合度低于绘制门时完全不碰 painter")
 
 
@@ -124,8 +135,9 @@ def test_offscreen_paint_smoke():
     fm = QFontMetrics(font)
     p = QPainter(pix)
     try:
-        paint_menu_text(p, nodes=nodes, lattice=lat, S=2.0, font=font, fm=fm,
-                        cascade=cascade, open_amount=1.0, hover_index=1)
+        paint_menu_text(
+            p, nodes=nodes, lattice=lat, S=2.0, font=font, fm=fm, cascade=cascade, open_amount=1.0, hover_index=1
+        )
     finally:
         p.end()
     check(True, "离屏完整绘制不抛异常")
@@ -145,8 +157,7 @@ def test_menu_paint_source_bounds():
                 root = node.module
                 check(not root.startswith("PySide6.QtWidgets"), "menu_paint 禁 from QtWidgets")
                 if root.startswith("PySide6"):
-                    check(root in ("PySide6.QtCore", "PySide6.QtGui"),
-                          f"menu_paint 只许 QtCore/QtGui：{root}")
+                    check(root in ("PySide6.QtCore", "PySide6.QtGui"), f"menu_paint 只许 QtCore/QtGui：{root}")
                 check(not root.startswith("slime"), "包内用相对导入")
 
 

@@ -4,6 +4,7 @@ F4 收敛历史重复：menu 描边、renderer 的 refract/glass_edge 各自手�
 ``QColor(r,g,b,a)`` 与 ``setJoinStyle(RoundJoin)/setCapStyle(RoundCap)``。
 统一为无状态小工厂，调用方不再重复样板、也不会漏掉圆角笔帽。
 """
+
 from __future__ import annotations
 
 from typing import Tuple, Union
@@ -34,13 +35,15 @@ def rounded_pen(color: RGBLike, width: float, alpha: "int | None" = None) -> QPe
     ``color`` 可为 QColor 或 rgb 元组；给 ``alpha`` 时覆盖颜色自身 alpha。
     宽度走 ``setWidthF`` 以支持浮点线宽。
     """
-    pen_color = color if isinstance(color, QColor) else QColor(
-        int(color[0]), int(color[1]), int(color[2]),
-        int(color[3]) if len(color) > 3 else 255)
+    pen_color = (
+        color
+        if isinstance(color, QColor)
+        else QColor(int(color[0]), int(color[1]), int(color[2]), int(color[3]) if len(color) > 3 else 255)
+    )
     if alpha is not None:
         pen_color = with_alpha(pen_color, alpha)
     pen = QPen(pen_color)
     pen.setWidthF(float(width))
-    pen.setJoinStyle(Qt.RoundJoin)
-    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     return pen

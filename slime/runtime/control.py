@@ -1,4 +1,5 @@
 """Qt 主线程控制服务：线程收请求，主线程执行脚本卸载/加载。"""
+
 from __future__ import annotations
 
 import queue
@@ -12,8 +13,9 @@ from .ipc import JsonControlServer, make_address
 
 
 class ControlServer(QObject):
-    def __init__(self, root_name: str, handler: Callable[[dict[str, Any]], dict[str, Any]],
-                 parent: QObject | None = None):
+    def __init__(
+        self, root_name: str, handler: Callable[[dict[str, Any]], dict[str, Any]], parent: QObject | None = None
+    ):
         super().__init__(parent)
         self.token = uuid.uuid4().hex
         self.address = make_address(f"slimel-{root_name}-{uuid.uuid4().hex[:8]}")

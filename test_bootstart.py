@@ -12,6 +12,7 @@
     cd slimel
     python test_bootstart.py
 """
+
 from __future__ import annotations
 
 import logging
@@ -26,10 +27,16 @@ logging.getLogger("slime.autostart.boot").setLevel(logging.CRITICAL)  # 异常�
 
 from slime import SlimeConfig
 from slime.autostart import AutostartHost, SystemBootManager
-from slime.autostart.boot import (RUN_KEY, VALUE_NAME, build_launch_command,
-                                  STATUS_DISABLED, STATUS_ENABLED,
-                                  STATUS_ERROR, STATUS_STALE,
-                                  STATUS_UNSUPPORTED)
+from slime.autostart.boot import (
+    RUN_KEY,
+    VALUE_NAME,
+    build_launch_command,
+    STATUS_DISABLED,
+    STATUS_ENABLED,
+    STATUS_ERROR,
+    STATUS_STALE,
+    STATUS_UNSUPPORTED,
+)
 
 PASS = 0
 FAIL = 0
@@ -109,8 +116,7 @@ CMD_LINE = r'"C:\Program Files\Python\pythonw.exe" "C:\my code\slime_ball.py"'
 
 
 def make_manager(reg: FakeRegistry, platform: str = "win32") -> SystemBootManager:
-    return SystemBootManager(registry=reg, command_builder=lambda: list(CMD),
-                             platform=platform)
+    return SystemBootManager(registry=reg, command_builder=lambda: list(CMD), platform=platform)
 
 
 # ---------------------------------------------------------------------------
@@ -125,8 +131,7 @@ def test_command_builder() -> None:
     check("入口文件真实存在", Path(parts[1]).is_file(), parts)
 
     mgr = make_manager(FakeRegistry())
-    check("含空格路径按 Windows 规则加引号", mgr.command_line() == CMD_LINE,
-          mgr.command_line())
+    check("含空格路径按 Windows 规则加引号", mgr.command_line() == CMD_LINE, mgr.command_line())
 
 
 # ---------------------------------------------------------------------------
@@ -140,9 +145,7 @@ def test_status_and_toggle() -> None:
     check("初始未登记 → disabled", mgr.status() == STATUS_DISABLED, mgr.status())
     check("enable 成功", mgr.enable() is True, mgr.last_error)
     check("写入 Run 键", RUN_KEY in reg.values, reg.values)
-    check("值名固定为 Slimel",
-          reg.values[RUN_KEY].get(VALUE_NAME) == (CMD_LINE, reg.REG_SZ),
-          reg.values[RUN_KEY])
+    check("值名固定为 Slimel", reg.values[RUN_KEY].get(VALUE_NAME) == (CMD_LINE, reg.REG_SZ), reg.values[RUN_KEY])
     check("写入后 → enabled", mgr.status() == STATUS_ENABLED, mgr.status())
     check("重复 enable 幂等", mgr.enable() is True and mgr.status() == STATUS_ENABLED)
 
@@ -158,14 +161,11 @@ def test_status_and_toggle() -> None:
 def test_stale_and_repair() -> None:
     print("\n[3] 路径失效 / 修复 / 脏数据")
     reg = FakeRegistry()
-    reg.values[RUN_KEY] = {
-        VALUE_NAME: (r'"C:\old\pythonw.exe" "C:\old\slime_ball.py"', reg.REG_SZ)}
+    reg.values[RUN_KEY] = {VALUE_NAME: (r'"C:\old\pythonw.exe" "C:\old\slime_ball.py"', reg.REG_SZ)}
     mgr = make_manager(reg)
     check("指向旧路径 → stale", mgr.status() == STATUS_STALE, mgr.status())
     check("失效时 toggle 重写为当前命令", mgr.toggle() == STATUS_ENABLED, mgr.status())
-    check("Run 值已修复",
-          reg.values[RUN_KEY][VALUE_NAME][0] == CMD_LINE,
-          reg.values[RUN_KEY])
+    check("Run 值已修复", reg.values[RUN_KEY][VALUE_NAME][0] == CMD_LINE, reg.values[RUN_KEY])
 
     reg.values[RUN_KEY][VALUE_NAME] = ("", reg.REG_SZ)
     check("空串 → stale", mgr.status() == STATUS_STALE, mgr.status())
@@ -197,8 +197,7 @@ def test_errors() -> None:
     check("删失败写进 last_error", "删除注册表值失败" in mgr.last_error, mgr.last_error)
 
     linux = SystemBootManager(registry=FakeRegistry(), platform="linux")
-    check("非 Windows → unsupported", linux.status() == STATUS_UNSUPPORTED,
-          linux.status())
+    check("非 Windows → unsupported", linux.status() == STATUS_UNSUPPORTED, linux.status())
     check("非 Windows enable 返回 False", linux.enable() is False)
     check("非 Windows 给出原因", "不支持" in linux.last_error, linux.last_error)
 
@@ -246,9 +245,7 @@ def test_menu() -> None:
     check("点击返回 True 保持菜单", callable(payload) and payload() is True)
     check("点击后实际开启", boot.status() == STATUS_ENABLED, boot.status())
     check("点击后请求刷新菜单", ctx.refreshes >= 1, ctx.refreshes)
-    check("刷新后显示 ✓",
-          any(l.startswith("✓ 开机启动 Slime") for l in _labels(host, ctx)),
-          _labels(host, ctx))
+    check("刷新后显示 ✓", any(l.startswith("✓ 开机启动 Slime") for l in _labels(host, ctx)), _labels(host, ctx))
 
     reg.values[RUN_KEY][VALUE_NAME] = ("old", reg.REG_SZ)
     label, payload = _find(host, ctx, "⚠ 开机启动路径已失效")
@@ -259,15 +256,11 @@ def test_menu() -> None:
     bad = FakeRegistry()
     bad.fail_open = PermissionError("拒绝")
     host2 = AutostartHost(SlimeConfig(), tmp, boot=make_manager(bad))
-    check("读失败显示不可用",
-          any("开机启动不可用" in l for l in _labels(host2, ctx)),
-          _labels(host2, ctx))
+    check("读失败显示不可用", any("开机启动不可用" in l for l in _labels(host2, ctx)), _labels(host2, ctx))
 
     linux_boot = SystemBootManager(registry=FakeRegistry(), platform="linux")
     host3 = AutostartHost(SlimeConfig(), tmp, boot=linux_boot)
-    check("非 Windows 显示不支持",
-          any("当前系统不支持开机启动" in l for l in _labels(host3, ctx)),
-          _labels(host3, ctx))
+    check("非 Windows 显示不支持", any("当前系统不支持开机启动" in l for l in _labels(host3, ctx)), _labels(host3, ctx))
 
     shutil.rmtree(tmp, ignore_errors=True)
 

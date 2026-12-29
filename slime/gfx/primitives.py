@@ -11,6 +11,7 @@
 ``rounded_rect / squircle / regular_polygon / triangle`` 为 F1.2 新增，
 供 gfx.glyphs 与未来界面/图元统一复用。
 """
+
 from __future__ import annotations
 
 import math
@@ -52,9 +53,9 @@ def prim_rect_path(cx: float, cy: float, hw: float, hh: float, angle: float = 0.
     return path
 
 
-def rounded_rect_path(cx: float, cy: float, hw: float, hh: float,
-                      radius: float, angle: float = 0.0,
-                      seg: int = 6) -> QPainterPath:
+def rounded_rect_path(
+    cx: float, cy: float, hw: float, hh: float, radius: float, angle: float = 0.0, seg: int = 6
+) -> QPainterPath:
     """轴对齐圆角矩形闭合路径（可绕中心旋转 ``angle`` 弧度）。
 
     ``radius`` 为圆角半径，自动钳制到不超过半宽/半高；四个圆角用离散折线
@@ -67,11 +68,9 @@ def rounded_rect_path(cx: float, cy: float, hw: float, hh: float,
         return cx + x * ca - y * sa, cy + x * sa + y * ca
 
     # 四角圆心（局部坐标，矩形中心为原点）
-    centers = ((hw - r, -hh + r), (hw - r, hh - r),
-               (-hw + r, hh - r), (-hw + r, -hh + r))
+    centers = ((hw - r, -hh + r), (hw - r, hh - r), (-hw + r, hh - r), (-hw + r, -hh + r))
     # 每段圆弧的起止角（右上→右下→左下→左上，顺时针，y 向下）
-    spans = ((-math.pi / 2, 0.0), (0.0, math.pi / 2),
-             (math.pi / 2, math.pi), (math.pi, math.pi * 1.5))
+    spans = ((-math.pi / 2, 0.0), (0.0, math.pi / 2), (math.pi / 2, math.pi), (math.pi, math.pi * 1.5))
     path = QPainterPath()
     first = True
     for (ccx, ccy), (a0, a1) in zip(centers, spans):
@@ -90,8 +89,7 @@ def rounded_rect_path(cx: float, cy: float, hw: float, hh: float,
     return path
 
 
-def regular_polygon_path(cx: float, cy: float, r: float, sides: int,
-                         rotation: float = 0.0) -> QPainterPath:
+def regular_polygon_path(cx: float, cy: float, r: float, sides: int, rotation: float = 0.0) -> QPainterPath:
     """正多边形闭合路径（离散 lineTo）。``rotation`` 为首个顶点的起始角（弧度）。"""
     sides = max(3, int(sides))
     path = QPainterPath()
@@ -117,9 +115,9 @@ def triangle_path(p0: Point, p1: Point, p2: Point) -> QPainterPath:
     return path
 
 
-def squircle_path(cx: float, cy: float, hw: float, hh: float,
-                  n: float = 4.0, seg_per_side: int = 16,
-                  rotation: float = 0.0) -> QPainterPath:
+def squircle_path(
+    cx: float, cy: float, hw: float, hh: float, n: float = 4.0, seg_per_side: int = 16, rotation: float = 0.0
+) -> QPainterPath:
     """超椭圆（squircle/Lamé）闭合路径：``|x/hw|^n + |y/hh|^n = 1``。
 
     n=2 为椭圆、n=4 为菜单同款 squircle、n→∞ 趋近矩形。四个象限各采样

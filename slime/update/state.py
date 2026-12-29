@@ -1,4 +1,5 @@
 """更新状态、结果与原子 JSON 读写。"""
+
 from __future__ import annotations
 
 import json
@@ -6,7 +7,6 @@ import logging
 import logging.handlers
 import os
 import tempfile
-import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +46,16 @@ def read_json(path: str | Path, default: Any = None) -> Any:
         return default
 
 
+def core_version(root: str | Path, fallback: str = "0.0.0") -> str:
+    """读取安装根目录 ``slime-version.json`` 的版本号；缺失 / 损坏时回退。
+
+    DEP-1：作为 core 版本号的单一运行时事实源（UA 头、日志等据此动态取值，
+    不再在源码里硬编码版本号）。
+    """
+    data = read_json(Path(root) / "slime-version.json", {}) or {}
+    return str(data.get("version") or fallback)
+
+
 class UpdateStateStore:
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -58,10 +68,15 @@ class UpdateStateStore:
 
     def begin(self, run_id: str, target_version: str, components: list[str]) -> dict[str, Any]:
         data = {
-            "schema": 1, "state": "installing", "run_id": run_id,
-            "started_at": now_iso(), "updated_at": now_iso(),
-            "target_version": target_version, "components": components,
-            "step": "starting", "error": None,
+            "schema": 1,
+            "state": "installing",
+            "run_id": run_id,
+            "started_at": now_iso(),
+            "updated_at": now_iso(),
+            "target_version": target_version,
+            "components": components,
+            "step": "starting",
+            "error": None,
         }
         atomic_write_json(self.state_path, data)
         return data
@@ -96,9 +111,7 @@ def get_logger(root: str | Path) -> logging.Logger:
     logger.setLevel(logging.INFO)
     path = Path(root) / "update.log"
     path.parent.mkdir(parents=True, exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(
-        path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
-    )
+    handler = logging.handlers.RotatingFileHandler(path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logger.addHandler(handler)
     logger.propagate = False

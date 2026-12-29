@@ -3,11 +3,16 @@
 get_editable_settings / get_setting_by_id / get_settings_by_category；
 签名中的 SlimeConfig / SettingSpec 为前向字符串注解，运行时只需 SETTINGS。
 """
+
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from .settings_table import SETTINGS
+
+if TYPE_CHECKING:
+    from .config import SlimeConfig
+    from .spec import SettingSpec
 
 
 # ---------- 设置菜单查询接口 ----------

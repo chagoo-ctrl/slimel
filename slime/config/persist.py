@@ -17,6 +17,7 @@
 ``<安装根>/user_prefs.json``，即 ``slime_ball.py`` 同级。更新器只替换 ``slime/``
 与 ``slime_ball.py``，因此升级 core 不会清掉用户偏好；卸载时想彻底清理可手动删除。
 """
+
 from __future__ import annotations
 
 import json
@@ -67,7 +68,7 @@ def _coerce(spec: "SettingSpec", value: Any):
     if vtype == "int":
         if isinstance(value, bool) or not isinstance(value, int):
             return _INVALID
-        out = int(value)
+        out = float(value)
     elif vtype == "float":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return _INVALID
@@ -97,7 +98,7 @@ def load_prefs(path) -> Dict[str, Any]:
     clean: Dict[str, Any] = {}
     for key, value in data.items():
         spec = _spec_for(key)
-        if not _persistable(spec):
+        if spec is None or not _persistable(spec):
             continue
         coerced = _coerce(spec, value)
         if coerced is _INVALID:
@@ -113,7 +114,7 @@ def apply_prefs(cfg, data: Dict[str, Any]) -> List[str]:
         return applied
     for key, value in data.items():
         spec = _spec_for(key)
-        if not _persistable(spec) or not hasattr(cfg, key):
+        if spec is None or not _persistable(spec) or not hasattr(cfg, key):
             continue
         coerced = _coerce(spec, value)
         if coerced is _INVALID:
@@ -137,7 +138,7 @@ def toggle_bool_pref(path, key: str, current: bool) -> bool:
 def save_pref(path, key: str, value: Any) -> bool:
     """写入单个键（读-改-写）；键不在白名单或值非法时返回 False。"""
     spec = _spec_for(key)
-    if not _persistable(spec):
+    if spec is None or not _persistable(spec):
         return False
     coerced = _coerce(spec, value)
     if coerced is _INVALID:

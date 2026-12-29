@@ -16,6 +16,161 @@
 
 ---
 
+## [0.2.2] - 2026-12-29（生产级代码审核整改）
+
+> 基线 0.2.1（178 passed / 10 skipped，覆盖率 76%）。本轮完成两轮代码审核全部 P0/P1/P2 项
+> （Phase 1：AUD2-1/2/3、AUD1-1；Phase 2：AUD2-4/5/6/7、AUD1-2/4；Phase 3：AUD2-8~13、AUD1-3/5/6/7）。
+> 终态门禁：287 passed / 10 skipped，覆盖率 78.09%。
+
+### Fixed
+- **表单请求不再挂死线程（AUD2-1）**：`FormController.request_table` 的 worker 线程
+  路径原 `req.event.wait()` 无超时，且并发请求会覆盖 `self.req` 导致前一个 event 永不
+  set（4 个动作池 worker 被挂死后 `ThreadPoolExecutor` 非 daemon 线程让进程关窗不退出）。
+  现在等待有上限（`FORM_WAIT_TIMEOUT=300s`，超时返回 None 并标 `abandoned`）；同一时刻只
+  处理一个表单，其余进 FIFO 队列（`MAX_PENDING_FORMS=2`，超限立即失败）；`_resolve_form` /
+  `finish_close_if_done` 收尾后自动弹出下一个；新增 `release_all_pending()` 在退出时放行
+  在途与排队请求。新增 `test_form_controller_concurrency.py` 6 用例。
+- **统一退出收尾（AUD2-2）**：原 `closeEvent` 做 7 件事，而菜单「退出」/ 控制通道 `stop`
+  走的 `QApplication.quit → aboutToQuit` 只做 control.stop + guard.release（丢配置、不收
+  线程池、不停自启服务）。抽出幂等的 `SlimeBall.shutdown()`，两条退出路径都只调它（顺序：
+  放行表单 → capture → update → control → autostart → flush_config → script_mgr → guard）。
+  新增 `test_shutdown.py`：两次调用幂等 + 顺序断言 + closeEvent 走统一路径。
+- **脚本配置定期落盘（AUD2-3）**：`ScriptConfigStore.set()` 只标脏，`flush(force=False)`
+  的"主循环定期调用"全仓无调用点，配置只在 `closeEvent` 落盘。现在 `SlimeBall._frame`
+  每帧调 `config_store.flush()`（store 自带 1s 防抖，脏集为空直接返回）。
+
+### Security
+- **脚本信任边界显式化（AUD1-1）**：脚本在主进程 `exec_module` 执行、无沙箱，默认改为
+  **只加载内置脚本**（`BUILTIN_SCRIPT_IDS = {emotion_cycle, particle_burst}`）；非内置脚本
+  一律不导入（不执行任何代码）并登记到 `blocked_scripts`，需在设置里打开
+  「允许第三方脚本」（新配置 14012 `allow_third_party_scripts`，默认 False）才加载。
+  `ScriptManager(allow_third_party=...)` 由主程序接 `cfg` 传入（直接构造默认 True 保持
+  既有测试）。脚本菜单追加「⚠ 第三方脚本已禁用：…」提示行；敏感权限角标从 `!` 改为
+  「［高权限］」；`SCRIPT_GUIDE.md` 顶部加信任边界声明。新增 `test_script_trust.py` 5 用例。
+
+### Added
+- **主线程投递 + 线程守卫（AUD2-4 / AUD1-7）**：新增纯 stdlib `slime/script/thread_guard.py`
+  （`ThreadAccessError` / `assert_main_thread`）。动作线程池 `_job` 入口标记 worker 线程；传给脚本后台回调的
+  ctx 包为 `GuardedCtx`——`ctx.menu` 的 12 个变更类方法与 `ctx.set_busy` 在 worker 线程调用会抛
+  `ThreadAccessError`（提示改用 `ctx.call_on_main`）而不是跨线程碰 Qt 随机崩溃；
+  `request_table/request_input/request_script_menu_refresh` 作为允许接缝不拦。
+  `SlimeBall` 新增 `callOnMain` 信号 + `ctx.call_on_main(fn)`（主线程同步执行、后台线程信号排队，回调异常只记日志）。
+  `SCRIPT_GUIDE.md` 新增 §6.3 线程模型，`DEV.md` §17.8/17.10 同步。新增 `test_thread_guard.py`。
+- **统一日志与崩溃记录（AUD2-5）**：新增 `slime/logging_setup.py`（Layer0 纯 stdlib）：
+  `setup_logging()` 给根 logger 装 `RotatingFileHandler(logs/slimel.log, 5MB×3, UTF-8)`（幂等、不依赖 stderr）；
+  `install_excepthooks()` 安装 `sys.excepthook` / `threading.excepthook` / `sys.unraisablehook` 并链式调用原钩子，
+  traceback 落同一文件；`enable_faulthandler()` 写 `logs/faulthandler.log`。`slime_ball.main()` 启动时按序接入。
+  新增 `test_logging_setup.py`（6 用例）。
+- **抓屏纯逻辑跨平台抽取（AUD1-4）**：`vision/capture.py` 抽出并在主路径真实调用
+  `normalize_frame_size` / `clamp_crop_rect` / `resolve_effective_mode` / `decide_affinity_fallback`；
+  新增 `test_capture_logic.py`（35 用例，非 win32 不再 skip 逻辑分支）与 `docs/qa_windows_checklist.md`
+  （affinity / affinity+hack / 回退 off / opacity / off 六组场景 × Win10/Win11 × 100%/125%/150% 手工回归清单）。
+- **控制通道与消息总线加固测试**：新增 `test_message_hub_limits.py`（7）、`test_runtime_hardening.py`（6）、
+  `test_script_lifecycle.py`、`test_update_service_busy.py`（4）、`test_autostart_shutdown.py`（5）、
+  `test_version_consistency.py`（5）、`test_update_backup_service.py`（8）。
+
+### Fixed
+- **抓屏重入与销毁保护（AUD2-6）**：`ScreenCapture._grab` 加 `_grabbing` 重入保护与 `_running` 运行标志；
+  opacity 模式在 `processEvents` 后复查是否已 stop / 窗口已销毁（`shiboken6.isValid`，缺失时回退
+  `try/except RuntimeError`），已停止则放弃本帧不再恢复透明度；`setWindowOpacity` 全部包 `RuntimeError`、
+  `grabWindow` 同步兜底——解决嵌套事件循环期间关窗触发 paint/quit 导致的 `RuntimeError`。
+- **合成器缓冲复用（AUD2-7）**：`SlimeRenderer` 持有可复用 `_buf`（IW×IH）与 `_scaled`（窗口尺寸）QPixmap，
+  仅尺寸变化才重建，每帧只 `fill(transparent)` 重绘 + 关闭 `SmoothPixmapTransform` 的 `drawPixmap` 最近邻放大；
+  稳态每帧 QPixmap 构造 2→0。新增 `test_compositor_buffer.py` 5 用例，IDLE 身体层与 MENU overlay 分别与旧算法
+  逐像素 SHA-256 完全一致。
+- **卸载/重载等待在飞动作（AUD2-11）**：`ScriptManager.unload_script(..., drain_timeout=ACTION_DRAIN_TIMEOUT)`
+  在执行 `on_disable` / 自启 stop 钩子前轮询排空该脚本 `running_actions`（默认 5s，超时 warning 继续；
+  当前线程即该脚本 worker 时跳过避免自等死锁），`reload_one` 同样生效——普通 `on_action` 不再与卸载/重载并发。
+- **安装结果定时器（AUD2-8）**：`ScriptMenuHost` 的成功停留改绑 receiver 的 `QTimer(parent=ctx)` 单次定时器
+  （保存引用防 GC、重复进入先停旧）；`back_to_script_page` 先判 `ctx.menu.model.stack[-1][0] == "安装结果"`
+  才 pop，hold 期间用户翻页不再被误 pop。
+- **更新检查 `_busy` 竞态（AUD2-12）**：`UpdateService.check_now` 只在主线程置 `_busy=True`，worker 只发信号
+  （emit 失败用 `QTimer.singleShot(0, self, ...)` 兜底回主线程），`_on_check`/`_on_check_failed` 第一行清
+  `_busy`；连续两次检查不再并发、失败后可恢复。
+- **退出 stop 钩子超时预算（AUD2-13）**：`AutostartHost.shutdown(ctx, budget=STOP_BUDGET_SECONDS=5.0)`
+  把每个 stop 钩子放 daemon 线程并发执行，统一 deadline join，超时记 warning 继续退出——慢钩子不再卡死窗口关闭。
+- **静默异常记录（AUD1-6）**：`manager.shutdown` 两处、`installer.cancel` 一处的 `except Exception: pass`
+  改为 `logger.debug(..., exc_info=True)`。
+- **版本号单一来源（AUD1-3）**：`slime.__version__` 改由 `_read_version()` 读项目根 `slime-version.json`
+  （缺失/损坏回退 `0.0.0` 并 warning）；`pyproject.toml` / `slime-version.json` / `__version__` 三处一致由
+  `test_version_consistency.py` 守卫。
+
+### Security
+- **消息总线读取上限（AUD1-2）**：`Content-Length` 非法/负值按 0，超 `MAX_BODY_BYTES = 1 MiB` 直接回 `413`
+  且不读 body；正常读取钳位 `min(length, MAX_BODY_BYTES)`——本地内存不再被声明长度打爆。
+- **消息总线 token 恒定时间比较（AUD1-5）**：`!=` 改 `hmac.compare_digest`（两侧统一 UTF-8 编码）。
+- **控制通道加固（AUD2-9）**：并发连接上限 `MAX_CONNECTIONS=16`（超限回 `BUSY` 关闭）；收发上限
+  `MAX_MESSAGE_BYTES=64 KiB`（`recv_bytes + pickle.loads`，超限/坏数据不崩服务）；POSIX socket 迁入
+  `$TMPDIR/slimel-<uid>/` 0700 私有目录并 `chmod 0600`（unlink 前校验 `S_ISSOCK` 与父目录）；
+  `stop()` 自连接唤醒 accept、join 监听线程 1s、在飞连接 1s 预算并清理 socket。
+- **单实例互斥量（AUD2-10）**：Windows `CreateMutexW(None, True, name)` 初始拥有，`ERROR_ALREADY_EXISTS`
+  的句柄只 `CloseHandle` 不 `ReleaseMutex`；退出仅释放自有句柄。残留等待由一次 `sleep(0.3)` 改为 5×0.06s 重试。
+
+---
+
+## [0.2.1] - Unreleased（工程硬化）
+
+### Perf
+- **跨帧边缘表缓存（PERF-1）**：`slime/vision/lens.py` 原每帧在
+  `_build_edge_table` 内循环 720 次 `QPainterPath.pointAtPercent`（离屏基准
+  ~4.5ms/帧），改为按形状签名跨帧复用边缘表——签名（状态 / R / 中心偏移 / 触手 /
+  膜 / 尾迹 / 漫游 / 忙碌波 / 额外形状等运行时形状输入）不变时跳过重建，仅 MENU
+  状态因面板连续形变不缓存。缓存落在新增的 `FrameCache.xframe_edge`（经
+  `LegacyFields._xframe_edge` property 兼容）。300 帧离屏实测 `pointAtPercent`
+  由每帧 720 次降至平均 168 次（重建 70/300，命中率 77%），tottime ~4.5ms→~1.06ms/
+  帧。新增 `test_lens_cache.py` 5 用例。
+- **numpy↔QImage 缓冲复用（PERF-2）**：`lens.distort` 与 `shape_gradient` 原每帧
+  有多次整图分配/拷贝（`frombuffer().copy()`、`np.zeros_like`、结尾 `.copy()` 等），
+  改为只读复用 QImage 缓冲做采样源、并直接写进新 QImage 的自持缓冲（`QImage(w,h,…)`
+  + `fill(0)` + `np.frombuffer(bits())`），去掉每帧 numpy 整图拷贝与结尾脱离拷贝，
+  由 QImage 自持数据、生命周期不依赖 numpy 保活。新增 `test_lens_distort.py` 校验
+  球内填充/球外透明的像素正确性。
+- **光标倒影缩放缓存（PERF-3）**：`cursor_mirror.py` 原每帧对光标图案做两次
+  `scaled()`（模糊先缩后放），鼠标不动时重复计算。改为按（源 QPixmap 身份、目标
+  尺寸、blur）跨帧缓存缩放结果（`FrameCache.cursor_mirror` + `LegacyFields.
+  _cursor_mirror_cache`），命中时复用同一 QPixmap，`scaled` 仅在光标图样刷新或
+  尺寸/blur 变化时触发。抽取纯函数 `_scaled_cursor` 并新增 `test_cursor_mirror.py`
+  4 用例（命中/失效）。
+
+### Security
+- **消息总线鉴权加固（SEC-1）**：移除 `message_hub.py` 中硬编码的
+  `DEFAULT_TOKEN`（固定字面量），改为每安装随机生成（`secrets.token_urlsafe`）
+  并持久化到 `slime/script/script_configs/_hub_token.json`（该目录已 gitignore，token
+  不进仓库）；写入采用临时文件 + `os.replace` 原子替换，IO 异常降级为内存 token 不阻断
+  主程序。CORS 由通配 `Access-Control-Allow-Origin: *` + 恒真 `Access-Control-Allow-
+  Private-Network: true` 收紧为 Origin 白名单（模块常量 `ALLOWED_ORIGINS`，默认空），
+  只对白名单来源回显放行头，阻断任意网页向 `127.0.0.1:18923` 跨域投递伪造 Cookie。
+  外部脚本 / 浏览器扩展需读取 `_hub_token.json` 取得 token 并按其来源补齐白名单。
+- 新增 `test_message_hub.py`：token 生成/持久化/复用、显式 token 优先、缺失与错误
+  token 返回 403、CORS 白名单放行与拦截，共 12 个回归用例。
+
+### Added
+- **测试体系统一（TEST-1/TEST-2）**：8 个脚本式测试转 pytest 可收集，统一
+  `QApplication.instance() or QApplication([])` 单例惯用法，`conftest.py` 仅设置
+  `QT_QPA_PLATFORM=offscreen`；`test_capture.py` 加 `skipif(sys.platform != "win32")`
+  （affinity 为 Windows 特性，Linux 跳过而非失败）。`pytest -q` 一次性 169 passed,
+  10 skipped；coverage 76%。
+- **静态检查与 lint（QA-1/QA-2）**：接入 mypy 与 ruff，`pyproject.toml` 增加
+  `[tool.mypy]` / `[tool.ruff]` 配置。`mypy slime/ slime_ball.py` 归零（修正约 78 处：
+  Qt 未限定枚举全部限定、2 处错误 `TYPE_CHECKING` 导入、`_union_paths` 返回类型、
+  `_deform_*` 标量/数组注解、wander 返回类型、message_hub 鉴权 None 收敛等）；
+  `ruff check .` 归零、`ruff format --check` 通过（全仓 171 文件已格式化）。
+- **CI 流水线（CI-1）**：新增 `.github/workflows/ci.yml`，push/PR 门禁 =
+  ruff lint → ruff format --check → mypy → 架构护栏 → pytest（offscreen）+ coverage
+  （阈值 75%）。矩阵覆盖 Python 3.10/3.11/3.12。
+
+### Changed
+- **依赖单一事实源 + 锁（DEP-1）**：删除漂移的 `requirements.txt`（此前缺
+  `cryptography`/`tomli`），统一由 `pyproject.toml` 声明依赖；README 快速开始改
+  `pip install -e .`。新增 `uv.lock`（uv 生成，覆盖 PySide6/numpy/cryptography/tomli
+  及 dev 依赖），实现可复现安装。
+- **UA 版本号动态化（DEP-1）**：`downloader.py` 与 `engine.py` 中硬编码的
+  `Slimel-Updater/0.1.33` 改为运行时读安装根目录 `slime-version.json` 的版本号
+  （新增 `state.core_version` 与 `UpdateEngine._user_agent`），UA 随版本自动更新。
+  新增 `test_update_ua.py` 4 用例。
+
+---
+
 ## [0.1.34] - 2026-12-14（设置持久化 / 折射开关重启生效）
 
 ### Fixed

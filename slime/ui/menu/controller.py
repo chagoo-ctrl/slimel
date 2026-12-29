@@ -21,6 +21,7 @@ C2 把「结构/导航」收进 :class:`~slime.ui.menu.model.MenuModel`，C3 把
 Layer0：只依赖标准库与同层零 Qt 内核（model/box/config/panels 常量），不 import
 QtGui/QtWidgets，不 import 任何业务模块。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -36,11 +37,11 @@ if TYPE_CHECKING:
     from .ports import MenuInput
 
 # ---- 乙表魔法数正名（C4 集中定义；语义不同，禁止互相合并）----
-OPEN_CLOSED = 0.0       # 开合度：完全闭合（正圆）
-OPEN_FULL = 1.0         # 开合度：完全展开（圆角矩形）
-HOVER_NONE = -1         # 悬停哨兵：无任何行高亮
+OPEN_CLOSED = 0.0  # 开合度：完全闭合（正圆）
+OPEN_FULL = 1.0  # 开合度：完全展开（圆角矩形）
+HOVER_NONE = -1  # 悬停哨兵：无任何行高亮
 ACTIVE_EPSILON = 0.001  # is_active 判定阈值（开合度大于它才算展开）
-DRAW_MIN_OPEN = 0.01    # 绘制门：开合度高于它才画文字（与 ACTIVE/CLOSE 阈值语义不同）
+DRAW_MIN_OPEN = 0.01  # 绘制门：开合度高于它才画文字（与 ACTIVE/CLOSE 阈值语义不同）
 SIZE_SNAP_EPSILON = 0.15  # 尺寸缓动吸附阈值（内部坐标，约 0.3 屏幕像素）
 
 
@@ -53,13 +54,13 @@ class MenuGeometry:
     避让偏移），行高/眼睛区来自 layout，行数=当前页可见节点数。
     """
 
-    target_hw: float    # 当前页目标半宽（切页会突变）
-    target_hh: float    # 当前页目标半高
-    center_x: float     # 面板形状中心 x（含 screen_offset）
-    center_y: float     # 面板形状中心 y
-    item_h: float       # 行高（内部坐标）
-    eye_area: float     # 顶部眼睛区高度（内部坐标）
-    row_count: int      # 当前页行数
+    target_hw: float  # 当前页目标半宽（切页会突变）
+    target_hh: float  # 当前页目标半高
+    center_x: float  # 面板形状中心 x（含 screen_offset）
+    center_y: float  # 面板形状中心 y
+    item_h: float  # 行高（内部坐标）
+    eye_area: float  # 顶部眼睛区高度（内部坐标）
+    row_count: int  # 当前页行数
 
 
 class MenuController:
@@ -116,8 +117,8 @@ class MenuController:
         """用当前显示半尺寸 + 传入几何构造行格（命中与绘制共用同一来源）。"""
         hw, hh = self.display_half_size(geometry)
         return RowLattice(
-            geometry.center_x, geometry.center_y, hw, hh,
-            geometry.item_h, geometry.eye_area, geometry.row_count)
+            geometry.center_x, geometry.center_y, hw, hh, geometry.item_h, geometry.eye_area, geometry.row_count
+        )
 
     # ---------- 每帧推进（两步：先动画缓动，再悬停；顺序与历史 update 逐字一致）----------
     def advance(
@@ -151,7 +152,7 @@ class MenuController:
         else:
             ksize = min(1.0, layout.size_anim_speed * ds)
             self._disp_hw += (target_hw - self._disp_hw) * ksize
-            self._disp_hh += (target_hh - self._disp_hh) * ksize
+            self._disp_hh += (target_hh - self._disp_hh) * ksize  # type: ignore[operator]  # None 兜底运算
             # 剩余不足吸附阈值即直接到位，避免无限渐近
             if abs(target_hw - self._disp_hw) < SIZE_SNAP_EPSILON:
                 self._disp_hw = target_hw
@@ -169,8 +170,7 @@ class MenuController:
         if self.model.busy:
             self.model.hover_index = HOVER_NONE
         elif self.open_amount > layout.hover_open_threshold:
-            self.model.hover_index = self._lattice(geometry).row_index_at(
-                inp.cursor_mx, inp.cursor_my)
+            self.model.hover_index = self._lattice(geometry).row_index_at(inp.cursor_mx, inp.cursor_my)
         else:
             self.model.hover_index = HOVER_NONE
 

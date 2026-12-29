@@ -1,7 +1,14 @@
 # Slimel 脚本开发指南
 
+> **信任边界（2026-12·v0.2.2 起）**：脚本在主程序进程内以 `exec_module` 直接导入执行，
+> **没有沙箱**，`permissions` 只是知情声明与菜单上的「高权限」标记，不做运行时拦截。
+> 因此主程序**默认只加载内置脚本**（`emotion_cycle` / `particle_burst`）；
+> 第三方脚本需要用户在设置里打开「允许第三方脚本」才会被导入。
+> 只安装、只启用你信任其作者的脚本。
+
 脚本系统让你以「目录包 + `pyproject.toml`」的形式扩展悬浮球：把脚本放入
-`slime/script/scripts/`，主程序启动时自动加载，右键菜单「脚本」子菜单中即可调用。
+`slime/script/scripts/`，主程序启动时加载（第三方脚本需先开启「允许第三方脚本」），
+右键菜单「脚本」子菜单中即可调用。
 主程序（总成）负责加载、编号、配置持久化、菜单生成与异常隔离，你只需专注脚本逻辑。
 
 ---
@@ -160,21 +167,30 @@ delay = 2.0             # 可选：本脚本延迟秒数（0~60，超出钳位�
 def run(ctx):
     """菜单点击时执行一次。"""
 
+
 # ---------- brain 型：必需 ----------
 def update(ctx, dt):
     """启用期间每帧调用，dt 为距上一帧的秒数。"""
 
+
 # ---------- 可选生命周期钩子（两种类型都可实现）----------
 def on_load(ctx):
     """脚本被加载时调用一次。"""
-def on_enable(ctx):   # 仅 brain 有意义
+
+
+def on_enable(ctx):  # 仅 brain 有意义
     """被启用时调用（在第一帧 update 之前）。"""
+
+
 def on_disable(ctx):  # 仅 brain 有意义
     """被停用/卸载时调用，用于清理状态。"""
+
 
 # ---------- 可选：随主程序自启动（声明见 3.6，完整规则见第 12 节）----------
 def on_autostart(ctx):
     """主程序启动后自动调用（动作线程）；不实现则回退 action/run。"""
+
+
 def on_autostart_stop(ctx):
     """关闭自启勾选或主程序退出时调用（同步），用于停服务、释放端口。"""
 ```
@@ -197,8 +213,8 @@ def on_autostart_stop(ctx):
 ```python
 def update(ctx, dt):
     cfg = ctx.script_cfg.view("my_script")
-    speed = float(cfg.get("speed", 1.0))   # 缺省值 1.0
-    cfg.set("speed", 2.0)                  # 写入（限流落盘，自动持久化）
+    speed = float(cfg.get("speed", 1.0))  # 缺省值 1.0
+    cfg.set("speed", 2.0)  # 写入（限流落盘，自动持久化）
 ```
 
 - 配置值按 **key** 持久化到 `slime/script/script_configs/<id>.json`，当前版本
@@ -235,6 +251,45 @@ def update(ctx, dt):
 | `ctx.add_ripple(x, y)` | 在内部坐标处添加一圈涟漪 |
 | `ctx.particles.emit(x, y, count, speed, spread=, base_angle=)` | 发射粒子 |
 | `ctx.state` | 当前状态（idle/drag/hang/fly/stick/fall/menu） |
+| `ctx.call_on_main(fn)` | 把无参回调 `fn` 投递到主线程执行；后台线程需要碰 UI 时一律走这个（见 6.3） |
+
+---
+
+## 6.3 线程模型与主线程投递（很重要）
+
+| 钩子 / 入口 | 所在线程 | 能否直接碰 UI |
+|-------------|----------|---------------|
+| `on_action(ctx, action_id)` | 动作线程池（后台 daemon） | 否 |
+| `on_autostart_action(ctx, id)` | 动作线程池（后台 daemon） | 否 |
+| `on_autostart(ctx)` / 自启 action/entry | 动作线程池（后台 daemon） | 否 |
+| `on_message(ctx, channel, payload)` | 本地消息总线 HTTP 工作线程 | 否（保持轻量、线程安全） |
+| `run(ctx)` | 主线程（菜单点击时同步执行） | 是 |
+| `update(ctx, dt)` / `on_load` / `on_enable` / `on_disable` | 主线程 | 是 |
+
+- **后台线程禁止直接触碰菜单 / 表单 / 任何 Qt UI**：`ctx.menu.*`（翻页、替换页、
+  忙碌态、开合等变更类方法）、`ctx.set_busy()` 等都是主线程专属入口。在动作
+  worker 线程里直接调用它们会被线程守卫拦下，抛出 `ThreadAccessError`（异常
+  消息里带被调入口名与改用 `ctx.call_on_main` 的提示），而不是变成跨线程碰 Qt
+  的随机崩溃。
+- **需要在主线程做事时**，把逻辑包成无参回调交给 `ctx.call_on_main(fn)`：
+  主线程上调用会同步执行；后台线程调用会经 Qt 信号排队到主线程执行。`fn` 内部
+  抛异常只记日志，不会崩掉宿主。
+
+  ```python
+  def on_action(ctx, action_id):
+      # 后台线程：不能直接 ctx.menu.goto_page(...) / ctx.set_busy(True)
+      def refresh():
+          ctx.set_busy(False)
+          ctx.menu.replace_root(...)  # 在主线程执行
+
+      ctx.call_on_main(refresh)
+  ```
+
+- **后台线程允许的既有接缝**（不要改成 `call_on_main`）：
+  - `ctx.request_table(title, columns, rows)` / `ctx.request_input(title, fields)`：
+    信号排队到主线程弹表单，当前后台线程同步阻塞等待用户确认/取消（有超时排队机制）；
+  - `ctx.request_script_menu_refresh()`：线程安全的信号接缝，请求主线程刷新任务菜单。
+- 不要在后台线程自己 `new QWidget` / 构造 Qt 对象（Qt 禁止后台线程建界面）。
 
 ---
 
@@ -290,15 +345,19 @@ dependencies = []
 
 ```python
 import logging
+
 log = logging.getLogger("slimel.script.my_script")
 
 _timer = 0.0
 
+
 def on_enable(ctx):
     ctx.expression = "normal"
 
+
 def on_disable(ctx):
     ctx.expression = "normal"
+
 
 def update(ctx, dt):
     global _timer
@@ -336,6 +395,7 @@ def update(ctx, dt):
 # __init__.py
 import time
 
+
 def get_menu(ctx):
     """返回任务项列表，每次打开/刷新菜单时调用，因此可动态反映状态。
     每项支持三种写法：
@@ -349,10 +409,12 @@ def get_menu(ctx):
         ("open", "打开目录"),
     ]
 
+
 def on_action(ctx, action_id):
-    """在后台 daemon 线程执行，写同步业务即可，不要自己开线程。"""
+    """在后台 daemon 线程执行，写同步业务即可，不要自己开线程。
+    不能直接碰菜单/表单/UI；需要主线程执行的逻辑用 ctx.call_on_main(fn)（见 6.3）。"""
     if action_id == "job_a":
-        time.sleep(3)          # 长任务不会卡住界面
+        time.sleep(3)  # 长任务不会卡住界面
     elif action_id == "open":
         ...
 ```
@@ -375,8 +437,8 @@ def on_action(ctx, action_id):
   rows = [{"name": "张三", "pieces": 2, "weight": 9.5}]
   edited = ctx.request_table("下单前核对", cols, rows)
   if edited is None:
-      return                       # 用户点了取消（或按 Esc/右键）：中止后续动作
-  for r in edited:                 # 点了确认：数值列已转成 int/float
+      return  # 用户点了取消（或按 Esc/右键）：中止后续动作
+  for r in edited:  # 点了确认：数值列已转成 int/float
       ...
   ```
 
@@ -389,11 +451,10 @@ def on_action(ctx, action_id):
 
   ```python
   # fields: (key, 标签, 类型[, 默认值])；类型同上
-  data = ctx.request_input("录入快递", [("carrier", "快递公司", "text", "顺丰"),
-                                        ("qty", "件数", "int", 1)])
+  data = ctx.request_input("录入快递", [("carrier", "快递公司", "text", "顺丰"), ("qty", "件数", "int", 1)])
   if data is None:
       return
-  print(data["carrier"], data["qty"])   # 确认后：'顺丰'、1（int）
+  print(data["carrier"], data["qty"])  # 确认后：'顺丰'、1（int）
   ```
 
   该方法只能在动作/消息等后台线程按上述方式等待，脚本不要自行 `new QWidget`
@@ -432,8 +493,12 @@ Body:  任意 JSON 或文本
 
 - 总线**懒启动**：第一个声明通道的脚本加载后才监听端口，全部卸载后自动关闭；
 - 未注册脚本 / 未声明通道返回 404，token 错误返回 403，接收函数抛异常返回 500；
-- 仅绑定回环地址，局域网/外网不可达；默认端口 `18923`、默认 token 定义在
-  `slime/script/message_hub.py`。
+- 仅绑定回环地址，局域网/外网不可达；默认端口 `18923`；
+- token **每安装随机生成**并持久化在
+  `slime/script/script_configs/_hub_token.json`（不在代码中硬编码，也不进 git），
+  外部程序 / 浏览器扩展需读取该文件取得 token；
+- CORS 仅放行 `message_hub.py` 中 `ALLOWED_ORIGINS` 白名单内的 Origin，默认空，
+  需要跨域时按实际扩展 / 站点来源自行配置。
 
 ---
 
@@ -541,6 +606,9 @@ stop_action = "stop"
 | `get_autostart_menu(ctx)` | 主线程（每次开菜单） | 必须快、无副作用、不能启动服务；只读状态 |
 | `on_autostart_action(ctx, id)` | 动作线程池（daemon） | 同 `on_action`，同一 id 运行中会置灰防重入 |
 
+- 后台线程的 UI 约束与主线程投递方式统一见 **6.3 线程模型**：动作 worker 线程
+  直接调 `ctx.menu.*` / `ctx.set_busy()` 等主线程专属入口会被线程守卫拦下，抛
+  `ThreadAccessError`；需要主线程执行的逻辑一律 `ctx.call_on_main(fn)`。
 - 启动是**每个脚本一个可取消的 `QTimer`**：互不阻塞、顺序不保证；窗口关闭或
   脚本重载会取消未到点的定时器，延迟窗口内取消勾选也不会再拉起。需要先后
   关系时给后启动的脚本更大的 `delay`。
@@ -566,17 +634,21 @@ def get_autostart_menu(ctx):
     """主线程调用，必须快、只读。返回格式与 get_menu 相同：
     {"id","label","enabled"} / (id, label) / "id"。"""
     return [
-        {"id": "status", "label": "服务状态：" + ("运行中" if _svc.running else "已停止"),
-         "enabled": False},          # enabled=False = 只读展示
+        {
+            "id": "status",
+            "label": "服务状态：" + ("运行中" if _svc.running else "已停止"),
+            "enabled": False,
+        },  # enabled=False = 只读展示
         {"id": "restart", "label": "重启服务"},
     ]
+
 
 def on_autostart_action(ctx, action_id):
     """动作线程执行；只处理本脚本 get_autostart_menu 里的 id。"""
     if action_id == "restart":
         _svc.stop()
         _svc.start()
-        ctx.request_script_menu_refresh()   # 让状态文字立刻刷新
+        ctx.request_script_menu_refresh()  # 让状态文字立刻刷新
 ```
 
 规则：
@@ -593,10 +665,10 @@ def on_autostart_action(ctx, action_id):
 `ctx.autostart` 是自启动宿主，脚本可用它查询/操作（一般不需要）：
 
 ```python
-ctx.autostart.is_started("my_script")          # 本次是否由自启拉起
-ctx.autostart.is_enabled(ctx, "my_script")     # 下次启动是否自动拉起
-ctx.autostart.start_once(ctx, "my_script")     # 等价菜单「本次启动」
-ctx.autostart.stop(ctx, "my_script")           # 等价菜单「停止」
+ctx.autostart.is_started("my_script")  # 本次是否由自启拉起
+ctx.autostart.is_enabled(ctx, "my_script")  # 下次启动是否自动拉起
+ctx.autostart.start_once(ctx, "my_script")  # 等价菜单「本次启动」
+ctx.autostart.stop(ctx, "my_script")  # 等价菜单「停止」
 ```
 
 不要用它启动别的脚本（会绕过用户的自启设置）；跨脚本协作请走消息总线（第 11 节）。
@@ -622,6 +694,7 @@ delay = 2.0
 def get_menu(ctx):
     return [{"id": "start", "label": "▶ 启动服务"}, ...]
 
+
 def on_action(ctx, action_id):
     if action_id == "start":
         fabric.start()
@@ -635,24 +708,27 @@ def on_action(ctx, action_id):
 # __init__.py
 _svc = None
 
+
 def on_autostart(ctx):
     """主程序启动后自动拉起（动作线程）。"""
     global _svc
     _svc = MyService(ctx.script_cfg.view("my_service"))
-    _svc.start()                  # 阻塞式监听也安全：在动作线程
+    _svc.start()  # 阻塞式监听也安全：在动作线程
+
 
 def on_autostart_stop(ctx):
     """取消勾选时在动作线程、退出时在主线程调用；必须快、幂等。"""
     if _svc is not None:
         _svc.stop(timeout=2.0)
 
+
 def get_autostart_menu(ctx):
     running = bool(_svc and _svc.running)
     return [
-        {"id": "status", "label": "状态：" + ("运行中" if running else "已停止"),
-         "enabled": False},
+        {"id": "status", "label": "状态：" + ("运行中" if running else "已停止"), "enabled": False},
         {"id": "restart", "label": "重启服务"},
     ]
+
 
 def on_autostart_action(ctx, action_id):
     if action_id == "restart" and _svc is not None:

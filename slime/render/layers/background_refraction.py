@@ -3,6 +3,7 @@
 把透镜扭曲后的屏幕背景画在球内（clip body path）；扭曲已在 lens.distort
 按实时轮廓完成，本层只贴图。仅在抓到屏幕帧（ctx._bg_pix 非空）时启用。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

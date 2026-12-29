@@ -9,35 +9,48 @@
 Layer1 不得反向依赖 Layer2，故此处不再 re-export 形变/轮廓入口；
 需要 build_body_path / _deform_* 请改从 slime.behavior.body 导入。
 """
-from .geometry import (
-    _outer_tangent,
-    _corner_blend_points,
-    smooth_polygon,
-    _regular_polygon_vertices,
-    _polygon_edge_radii,
-    _interp_angle,
-    _teardrop_geometry,
-    _rounded_rect_edge,
-    _ray_segment_t,
-    _wander_cap_edge,
-    _polygon_area,
-)
+
 from .boolean import (
+    _build_extra_paths,
     _dedup_points,
-    prim_tentacle_path,
+    _union_paths,
     prim_circle_path,
     prim_rect_path,
-    _build_extra_paths,
-    _union_paths,
+    prim_tentacle_path,
+)
+from .geometry import (
+    _corner_blend_points,
+    _interp_angle,
+    _outer_tangent,
+    _polygon_area,
+    _polygon_edge_radii,
+    _ray_segment_t,
+    _regular_polygon_vertices,
+    _rounded_rect_edge,
+    _teardrop_geometry,
+    _wander_cap_edge,
+    smooth_polygon,
 )
 
 __all__ = [
     # 公开 API
-    'smooth_polygon', 'prim_tentacle_path', 'prim_circle_path', 'prim_rect_path',
+    "smooth_polygon",
+    "prim_tentacle_path",
+    "prim_circle_path",
+    "prim_rect_path",
     # geometry 内部函数
-    '_outer_tangent', '_corner_blend_points', '_regular_polygon_vertices',
-    '_polygon_edge_radii', '_interp_angle', '_teardrop_geometry',
-    '_rounded_rect_edge', '_ray_segment_t', '_wander_cap_edge', '_polygon_area',
+    "_outer_tangent",
+    "_corner_blend_points",
+    "_regular_polygon_vertices",
+    "_polygon_edge_radii",
+    "_interp_angle",
+    "_teardrop_geometry",
+    "_rounded_rect_edge",
+    "_ray_segment_t",
+    "_wander_cap_edge",
+    "_polygon_area",
     # boolean
-    '_dedup_points', '_build_extra_paths', '_union_paths',
+    "_dedup_points",
+    "_build_extra_paths",
+    "_union_paths",
 ]

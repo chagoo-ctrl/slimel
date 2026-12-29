@@ -9,8 +9,9 @@
 注意粒子坐标使用悬浮球的**内部坐标**（窗口像素 / pixel_scale），球心为
 (ctx.cx, ctx.cy)。
 """
-import math
+
 import logging
+import math
 
 log = logging.getLogger("slimel.script.particle_burst")
 
@@ -22,8 +23,7 @@ def run(ctx):
     ripple = bool(cfg.get("ripple", True))
 
     # spread=2π 表示全方向均匀发射；base_angle 为起始角
-    ctx.particles.emit(ctx.cx, ctx.cy, count, speed,
-                        spread=2.0 * math.pi, base_angle=0.0)
+    ctx.particles.emit(ctx.cx, ctx.cy, count, speed, spread=2.0 * math.pi, base_angle=0.0)
     if ripple:
         ctx.add_ripple(ctx.cx, ctx.cy)
     log.info("粒子迸发：%d 个，速度 %.1f", count, speed)

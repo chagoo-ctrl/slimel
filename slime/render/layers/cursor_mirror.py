@@ -5,10 +5,11 @@
 - 透明度随鼠标到切线的距离衰减；
 - 根据 M 点边缘曲率做非均匀缩放（哈哈镜：曲率大处缩小更多）。
 """
+
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 import numpy as np
 from PySide6.QtCore import Qt
@@ -20,6 +21,36 @@ from ..edge_curvature import estimate_edge_curvature
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
+
+
+def _scaled_cursor(
+    pm: Any, iw: float, ih: float, blur: float, cache: Optional[Tuple[Any, Any, Any]]
+) -> Tuple[Any, Any]:
+    """按 (源 pm 身份, 目标尺寸, blur) 缓存光标图案缩放结果（PERF-3）。
+
+    cache 形如 ``(pm, (iw_key, ih_key, blur), draw_pm)`` 或 ``None``；命中时返回
+    ``(缓存的 draw_pm, 原 cache)``，未命中时重算并返回 ``(新 draw_pm, 新 cache)``。
+    ``pm`` 用身份比较（``is``）而非值比较，避免 QPixmap 逐像素比较；``iw/ih``
+    用 ``int`` 取整与 ``scaled`` 的截断行为一致，保证 key 只在结果真变化时失效。
+    """
+    key = (int(iw), int(ih), blur)
+    if cache is not None and cache[0] is pm and cache[1] == key:
+        return cache[2], cache
+    if 0.0 < blur < 1.0:
+        small = pm.scaled(
+            max(1, int(iw * blur)),
+            max(1, int(ih * blur)),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        draw_pm = small.scaled(
+            int(iw), int(ih), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+    else:
+        draw_pm = pm.scaled(
+            int(iw), int(ih), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+    return draw_pm, (pm, key, draw_pm)
 
 
 class CursorMirrorLayer:
@@ -42,8 +73,8 @@ class CursorMirrorLayer:
         if dist < 0.5:
             return
         ang = math.atan2(dy, dx)
-        nx, ny = dx / dist, dy / dist          # 法线（径向向外）
-        tx, ty = -ny, nx                       # 切线
+        nx, ny = dx / dist, dy / dist  # 法线（径向向外）
+        tx, ty = -ny, nx  # 切线
         # 射线求球面交点 M：用边缘表 O(1) 查找替代 20 次二分 path.contains
         angs, rads = _edge_table(ctx)
         edge_d = float(np.interp(ang, angs, rads, period=2.0 * math.pi))
@@ -76,20 +107,12 @@ class CursorMirrorLayer:
         iw = pm.width() / ctx.S
         ih = pm.height() / ctx.S
         blur = cfg.mirror_blur
-        if 0.0 < blur < 1.0:
-            small = pm.scaled(
-                max(1, int(iw * blur)), max(1, int(ih * blur)),
-                Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            draw_pm = small.scaled(
-                iw, ih, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        else:
-            draw_pm = pm.scaled(
-                iw, ih, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        draw_pm, ctx._cursor_mirror_cache = _scaled_cursor(pm, iw, ih, blur, ctx._cursor_mirror_cache)
         hs_x = ctx._cursor_hs[0] / ctx.S
         hs_y = ctx._cursor_hs[1] / ctx.S
         p.save()
         p.setClipPath(path)
-        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
         p.translate(px, py)
         # 变换链（后调用先作用于顶点）：
         # rotate(t)→scale(scale_t,-scale_n)→rotate(-t) = 关于切线镜像+缩放

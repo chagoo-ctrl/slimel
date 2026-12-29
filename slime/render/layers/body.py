@@ -3,6 +3,7 @@
 身体 = 单色平涂（body_fill_alpha）+ 形状感知渐变叠加：平涂保证所有状态统一
 底色，渐变提供中心亮边缘透的立体感，均跟随 body path。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -29,13 +30,13 @@ class BodyLayer:
         cfg = ctx.cfg
         alpha_mul = 1.0
         path = build_body_path(ctx)
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         # 1. 单色平涂底色
         r, g, b = cfg.body_fill_color
         p.setBrush(QColor(r, g, b, int(cfg.body_fill_alpha * alpha_mul)))
         p.drawPath(path)
         # 2. 形状感知渐变叠加
-        qimg, x0, y0, w, h = shape_gradient(ctx, path, cfg.body_stops)
+        qimg, x0, y0, w, h = shape_gradient(ctx, path, cfg.body_stops)  # type: ignore[arg-type]  # 动态类型（Qt/numpy 多态）
         if qimg is not None:
             p.save()
             p.setClipPath(path)

@@ -1,13 +1,14 @@
 """膜交互：出入迟滞、凹陷/顶出、wake 尾迹、涟漪、交互粒子。
 眼睛逻辑已拆到 eye.py（P1-4）。"""
+
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Tuple
 import math
 import random
+from typing import TYPE_CHECKING
 
 from ..physics import clamp
-from ..states import IDLE, DRAG, HANG, FLY, STICK, FALL, MENU
+from ..states import DRAG, FALL, FLY, HANG, IDLE, MENU, STICK
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
@@ -17,7 +18,7 @@ def _shape_normalized_dist(ctx: "SlimeBall", imx: float, imy: float) -> float:
     """鼠标位置相对于当前身体形状的归一化距离（<1 在内部）。
     圆形用欧氏距离/R；MENU 超椭圆用 |dx/a|^n+|dy/b|^n 度量，a/b/n 随 morph 插值。
     MENU 时中心必须用 menu.shape_center()（含屏幕避让偏移），与 shapes.build_combined_body_path 一致。"""
-    if ctx.state == MENU and hasattr(ctx, 'active_panel'):
+    if ctx.state == MENU and hasattr(ctx, "active_panel"):
         panel = ctx.active_panel()
         morph = panel.open_amount
         if morph > 0.001:
@@ -62,7 +63,7 @@ def compute_membrane(ctx: "SlimeBall") -> None:
         if dist > 0.5:
             ctx._tangle = math.atan2(dy, dx)
             # 瞳孔跟踪：MENU 从眼睛基准位置跟踪，其余从圆心
-            if ctx.state == MENU and hasattr(ctx, 'active_panel'):
+            if ctx.state == MENU and hasattr(ctx, "active_panel"):
                 ex, ey = ctx.active_panel().eye_position(ctx)
                 pdx, pdy = imx - ex, imy - ey
                 pdist = math.hypot(pdx, pdy)
@@ -86,7 +87,7 @@ def compute_membrane(ctx: "SlimeBall") -> None:
                 inside = nd < cfg.enter_ratio
             ctx._inside = inside
             if inside:
-                push = min(nd ** cfg.bump_exponent, cfg.bump_cap)
+                push = min(nd**cfg.bump_exponent, cfg.bump_cap)
                 ctx._tdeform = push * ctx.max_bump
             elif nd >= 1.0:
                 press = max(0.0, 1.0 - (nd - 1.0) / (ctx.press_range / ctx.R))
@@ -143,7 +144,7 @@ def update_wake(ctx: "SlimeBall") -> None:
     ds = ctx.dt_scale
     if ctx.state not in (IDLE, DRAG, MENU):
         # 指数衰减按 dt_scale 缩放
-        ctx.wake_amt *= cfg.wake_decay ** ds
+        ctx.wake_amt *= cfg.wake_decay**ds
         return
     lm = ctx.mouse_local_pos()
     imx, imy = lm.x() / ctx.S, lm.y() / ctx.S
@@ -157,14 +158,12 @@ def update_wake(ctx: "SlimeBall") -> None:
     ctx.wake_x = ctx.wake_x * (1.0 - ws) + mvx * ws
     ctx.wake_y = ctx.wake_y * (1.0 - ws) + mvy * ws
     wspd = math.hypot(ctx.wake_x, ctx.wake_y)
-    ctx.wake_amt += (min(wspd * ctx.cfg.wake_factor, ctx.wake_cap)
-                     - ctx.wake_amt) * min(1.0, ctx.cfg.wake_smooth * ds)
+    ctx.wake_amt += (min(wspd * ctx.cfg.wake_factor, ctx.wake_cap) - ctx.wake_amt) * min(1.0, ctx.cfg.wake_smooth * ds)
     if wspd > cfg.wake_speed_threshold:
         ctx.wake_angle = math.atan2(ctx.wake_y, ctx.wake_x)
 
 
 def update_ripples(ctx: "SlimeBall") -> None:
-    cfg = ctx.cfg
     ds = ctx.dt_scale
     grow = ctx.cfg.ripple_grow_screen / ctx.S * ds
     decay = ctx.cfg.ripple_alpha_decay * ds
@@ -183,8 +182,7 @@ def check_membrane_crossing(ctx: "SlimeBall") -> None:
         if ctx._prev_inside is not None and ctx._inside != ctx._prev_inside:
             lm = ctx.mouse_local_pos()
             ix, iy = lm.x() / ctx.S, lm.y() / ctx.S
-            ctx.particles.emit(ix, iy, ctx.cfg.crossing_particle_count,
-                                 ctx.cfg.crossing_particle_speed)
+            ctx.particles.emit(ix, iy, ctx.cfg.crossing_particle_count, ctx.cfg.crossing_particle_speed)
             ctx.add_ripple(ix, iy)
         ctx._prev_inside = ctx._inside
 
@@ -197,31 +195,38 @@ def emit_interaction_particles(ctx: "SlimeBall") -> None:
             tip_r = ctx.R + ctx.deform * cfg.bump_tip_radius_mul
             tx = ctx.cx + math.cos(ctx.deform_angle) * tip_r
             ty = ctx.cy + math.sin(ctx.deform_angle) * tip_r
-            ctx.particles.emit(tx, ty, cfg.bump_particle_count,
-                               cfg.bump_particle_speed, spread=1.2,
-                               base_angle=ctx.deform_angle)
+            ctx.particles.emit(
+                tx, ty, cfg.bump_particle_count, cfg.bump_particle_speed, spread=1.2, base_angle=ctx.deform_angle
+            )
         if ctx.state == DRAG and random.random() < cfg.drag_particle_prob:
             lm = ctx.mouse_local_pos()
             ctx.particles.emit(lm.x() / ctx.S, lm.y() / ctx.S, 1, 0.9)
     elif ctx.state == HANG:
         # 尖端偶尔滴水
         if random.random() < cfg.hang_drip_prob:
-            ctx.particles.emit(ctx.bx + random.uniform(-1, 1), ctx.by + ctx.R,
-                               1, cfg.hang_drip_speed, spread=0.6,
-                               base_angle=math.pi / 2)
+            ctx.particles.emit(
+                ctx.bx + random.uniform(-1, 1),
+                ctx.by + ctx.R,
+                1,
+                cfg.hang_drip_speed,
+                spread=0.6,
+                base_angle=math.pi / 2,
+            )
     elif ctx.state == FALL:
         # 下落时偶尔带出水滴
         if ctx.fall_vy > cfg.fall_drip_threshold and random.random() < cfg.fall_drip_prob:
-            ctx.particles.emit(ctx.cx + random.uniform(-ctx.R * 0.6, ctx.R * 0.6),
-                               ctx.cy + ctx.R * 0.8, 1, 0.5,
-                               spread=0.8, base_angle=math.pi / 2)
+            ctx.particles.emit(
+                ctx.cx + random.uniform(-ctx.R * 0.6, ctx.R * 0.6),
+                ctx.cy + ctx.R * 0.8,
+                1,
+                0.5,
+                spread=0.8,
+                base_angle=math.pi / 2,
+            )
     elif ctx.state == FLY:
         # 尾部拖尾
         if random.random() < cfg.fly_trail_prob:
             ba = ctx.stretch_dir + math.pi
             tx = ctx.cx + math.cos(ba) * ctx.R * 0.7
             ty = ctx.cy + math.sin(ba) * ctx.R * 0.7
-            ctx.particles.emit(tx, ty, 1, cfg.fly_trail_speed,
-                               spread=0.9, base_angle=ba)
-
-
+            ctx.particles.emit(tx, ty, 1, cfg.fly_trail_speed, spread=0.9, base_angle=ba)

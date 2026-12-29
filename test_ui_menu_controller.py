@@ -11,6 +11,7 @@
 - 源码护栏：controller.py 运行时零 Qt、不 import 业务模块、无裸 print。
 运行：python test_ui_menu_controller.py
 """
+
 import ast
 import os
 
@@ -30,6 +31,8 @@ from slime.ui.menu.ports import MenuIntentKind
 from slime.panels.panel_base import CLOSE_EPSILON
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -45,12 +48,16 @@ class _FakeInput:
         self.cursor_my = my
 
 
-def _geometry(n, target=(50.0, 60.0), center=(0.0, 0.0),
-              item_h=20.0, eye_area=10.0):
+def _geometry(n, target=(50.0, 60.0), center=(0.0, 0.0), item_h=20.0, eye_area=10.0):
     return MenuGeometry(
-        target_hw=target[0], target_hh=target[1],
-        center_x=center[0], center_y=center[1],
-        item_h=item_h, eye_area=eye_area, row_count=n)
+        target_hw=target[0],
+        target_hh=target[1],
+        center_x=center[0],
+        center_y=center[1],
+        item_h=item_h,
+        eye_area=eye_area,
+        row_count=n,
+    )
 
 
 def _step(ctrl, inp, layout, geom):
@@ -158,8 +165,7 @@ def test_size_easing_snap():
 
 
 def test_snap_constant_value():
-    check(0.0 < SIZE_SNAP_EPSILON and SIZE_SNAP_EPSILON == 0.15,
-          "吸附阈值锁定 0.15（内部坐标）")
+    check(0.0 < SIZE_SNAP_EPSILON and SIZE_SNAP_EPSILON == 0.15, "吸附阈值锁定 0.15（内部坐标）")
 
 
 # ---------- 4. 悬停阈值/忙碌 ----------
@@ -210,9 +216,9 @@ def test_busy_swallows_click():
 # ---------- 6. 叶子分发 ----------
 def test_leaf_dispatch():
     m = MenuModel()
-    m.add_item("keep", lambda: True)       # 行0：保持打开
-    m.add_item("close", lambda: None)      # 行1：返回 None → 关闭
-    m.add_item("dis", None)                # 行2：禁用项
+    m.add_item("keep", lambda: True)  # 行0：保持打开
+    m.add_item("close", lambda: None)  # 行1：返回 None → 关闭
+    m.add_item("dis", None)  # 行2：禁用项
     c = MenuController(m)
     layout = UILayout()
     geom = _geometry(3)
@@ -281,10 +287,8 @@ def test_hard_reset():
 def test_named_constants():
     check(OPEN_CLOSED == 0.0 and OPEN_FULL == 1.0, "开合端点常量")
     check(HOVER_NONE == -1, "无悬停哨兵")
-    check(ACTIVE_EPSILON == CLOSE_EPSILON == 0.001,
-          "ACTIVE_EPSILON 复用 panel_base.CLOSE_EPSILON，单一真相源")
-    check(DRAW_MIN_OPEN == 0.01 and DRAW_MIN_OPEN != ACTIVE_EPSILON,
-          "绘制门 0.01 独立存在，禁止与 0.001 合并")
+    check(ACTIVE_EPSILON == CLOSE_EPSILON == 0.001, "ACTIVE_EPSILON 复用 panel_base.CLOSE_EPSILON，单一真相源")
+    check(DRAW_MIN_OPEN == 0.01 and DRAW_MIN_OPEN != ACTIVE_EPSILON, "绘制门 0.01 独立存在，禁止与 0.001 合并")
 
 
 # ---------- 11. 源码护栏：零 Qt / 无业务依赖 / 无裸 print ----------
@@ -302,10 +306,8 @@ def test_controller_source_pure():
         elif isinstance(node, ast.ImportFrom):
             if node.level == 0 and node.module:
                 check(not node.module.startswith("PySide6"), "controller 不得 from Qt")
-                check(not node.module.startswith("slime"),
-                      "controller 只用相对导入，不得绝对 from slime.*")
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
-                and node.func.id == "print":
+                check(not node.module.startswith("slime"), "controller 只用相对导入，不得绝对 from slime.*")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print":
             check(False, "controller 不得裸 print")
 
 

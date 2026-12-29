@@ -20,19 +20,24 @@
 - vtype 必须属于 :data:`VALID_VTYPES`，缺省按 ``float``。
 manager 用同一函数计算合法项数量，据此决定编号槽位需求。
 """
+
 import logging
+
 from ..config import SettingSpec
+
 logger = logging.getLogger(__name__)
 # 脚本设置统一分类名（设置菜单按分类聚合时使用）
 CAT_SCRIPT = "脚本"
 # 合法的配置值类型（与核心 config.SettingSpec.vtype 对齐）
 VALID_VTYPES = ("float", "int", "bool", "str", "color", "tuple")
 # 所有脚本的 SettingSpec 汇总（独立于核心 config.SETTINGS）
-SCRIPT_SETTINGS = []
+SCRIPT_SETTINGS: list = []
 # script_id -> [SettingSpec, ...]，便于按脚本查询/整段清除
-_BY_SCRIPT = {}
+_BY_SCRIPT: dict = {}
 # script_id -> {local_key: default_value}，出厂默认值
-_DEFAULTS = {}
+_DEFAULTS: dict = {}
+
+
 def validate_settings_decl(script_id, settings_decl, log_warnings=True):
     """校验 settings 原始声明，返回**合法项**的保序列表 ``[(local_key, decl), ...]``。
 
@@ -49,22 +54,29 @@ def validate_settings_decl(script_id, settings_decl, log_warnings=True):
         # local_key 校验：非空字符串、不含点号（点是 script_id.local_key 分隔符）
         if not isinstance(local_key, str) or not local_key or "." in local_key:
             if log_warnings:
-                logger.warning("[script:%s] 配置项键名 %r 非法（需为非空且不含 '.' 的字符串），跳过",
-                               script_id, local_key)
+                logger.warning(
+                    "[script:%s] 配置项键名 %r 非法（需为非空且不含 '.' 的字符串），跳过", script_id, local_key
+                )
             continue
         if not isinstance(decl, dict):
             if log_warnings:
-                logger.warning("[script:%s] 配置项 %r 声明不是表，跳过",
-                               script_id, local_key)
+                logger.warning("[script:%s] 配置项 %r 声明不是表，跳过", script_id, local_key)
             continue
         vtype = decl.get("vtype", "float")
         if vtype not in VALID_VTYPES:
             if log_warnings:
-                logger.warning("[script:%s] 配置项 %r 的 vtype=%r 非法（合法值 %s），跳过",
-                               script_id, local_key, vtype, VALID_VTYPES)
+                logger.warning(
+                    "[script:%s] 配置项 %r 的 vtype=%r 非法（合法值 %s），跳过",
+                    script_id,
+                    local_key,
+                    vtype,
+                    VALID_VTYPES,
+                )
             continue
         valid_items.append((local_key, decl))
     return valid_items
+
+
 def register_script_settings(script_id, base_id, settings_decl):
     """解析 settings 声明，构造 SettingSpec 并注册。
     参数
@@ -86,8 +98,7 @@ def register_script_settings(script_id, base_id, settings_decl):
     specs = []
     defaults = {}
     # 非法项在此被剔除，只有合法项占编号
-    for item_index, (local_key, decl) in enumerate(
-            validate_settings_decl(script_id, settings_decl)):
+    for item_index, (local_key, decl) in enumerate(validate_settings_decl(script_id, settings_decl)):
         setting_id = base_id + item_index
         spec = SettingSpec(
             id=setting_id,
@@ -111,10 +122,12 @@ def register_script_settings(script_id, base_id, settings_decl):
     SCRIPT_SETTINGS.extend(specs)
     _BY_SCRIPT[script_id] = specs
     _DEFAULTS[script_id] = defaults
-    logger.debug("[script:%s] 注册 %d 个设置项，编号 %d~%d",
-                 script_id, len(specs), base_id,
-                 base_id + max(0, len(specs) - 1))
+    logger.debug(
+        "[script:%s] 注册 %d 个设置项，编号 %d~%d", script_id, len(specs), base_id, base_id + max(0, len(specs) - 1)
+    )
     return specs
+
+
 def clear_script_settings(script_id):
     """卸载脚本时从 SCRIPT_SETTINGS 中移除其全部 Spec 及默认值。"""
     old = _BY_SCRIPT.pop(script_id, None)
@@ -123,18 +136,26 @@ def clear_script_settings(script_id):
         old_ids = {s.id for s in old}
         # 原地修改全局列表，保持外部引用有效
         SCRIPT_SETTINGS[:] = [s for s in SCRIPT_SETTINGS if s.id not in old_ids]
+
+
 def get_script_setting_by_id(setting_id):
     """按编号查找脚本 SettingSpec，找不到返回 None。"""
     for spec in SCRIPT_SETTINGS:
         if spec.id == setting_id:
             return spec
     return None
+
+
 def get_script_settings_by_script(script_id):
     """返回某脚本的全部 Spec 列表（副本）。"""
     return list(_BY_SCRIPT.get(script_id, ()))
+
+
 def get_declared_defaults(script_id):
     """返回某脚本的出厂默认值 dict（副本）。"""
     return dict(_DEFAULTS.get(script_id, {}))
+
+
 def clear_all():
     """清空全部脚本设置（主要用于测试 / reload_all）。"""
     SCRIPT_SETTINGS.clear()

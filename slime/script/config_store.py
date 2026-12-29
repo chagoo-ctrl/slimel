@@ -18,6 +18,7 @@
 写入采用「标记脏 + 限流落盘」：脚本每帧写配置不会产生频繁磁盘 IO，
 主循环定期调用 :meth:`flush`、程序退出时也应调用一次。
 """
+
 import json
 import logging
 import time
@@ -60,8 +61,8 @@ class ScriptConfigStore:
     def __init__(self, config_dir):
         self.config_dir = Path(config_dir)
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        self._cache = {}       # script_id -> dict（含 _meta）
-        self._dirty = set()    # 待落盘的 script_id
+        self._cache = {}  # script_id -> dict（含 _meta）
+        self._dirty = set()  # 待落盘的 script_id
         self._last_flush = 0.0
 
     # ==================== 路径 ====================
@@ -88,8 +89,7 @@ class ScriptConfigStore:
         except Exception as exc:
             # 文件损坏：备份为 .bak 后用空配置重建，不阻断脚本加载
             bak = path.with_suffix(".json.bak")
-            logger.error("脚本 %s 配置文件损坏（%s），备份到 %s 后重建",
-                         script_id, exc, bak.name)
+            logger.error("脚本 %s 配置文件损坏（%s），备份到 %s 后重建", script_id, exc, bak.name)
             try:
                 path.replace(bak)
             except OSError:
@@ -167,8 +167,7 @@ class ScriptConfigStore:
             return
         path = self._path(script_id)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                       encoding="utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
         self._dirty.discard(script_id)
 

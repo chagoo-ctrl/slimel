@@ -10,6 +10,7 @@ QFontMetrics 做纯逻辑单测。
 Layer0：运行时只依赖标准库（QFontMetrics 仅出现在类型注解、TYPE_CHECKING 下导入），
 不 import 任何 slime.* 模块；宿主以鸭子类型（Any）传入，运行期取值方式与历史逐字一致。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -31,13 +32,13 @@ class MenuInput:
     （眼睛 ``eye_dx_screen``）的地方，菜单其余代码只读本快照。
     """
 
-    S: float                 # 内部坐标 -> 屏幕像素的缩放（ctx.S）
-    dt_scale: float          # 帧时长归一化系数（ctx.dt_scale）
-    origin_x: float          # 球心窗口 x（ctx.x()）
-    origin_y: float          # 球心窗口 y（ctx.y()）
-    cursor_mx: float         # 指针相对球心的内部 x
-    cursor_my: float         # 指针相对球心的内部 y
-    eye_dx: float            # 双眼半距（内部坐标，来自眼睛模块配置 eye_dx_screen）
+    S: float  # 内部坐标 -> 屏幕像素的缩放（ctx.S）
+    dt_scale: float  # 帧时长归一化系数（ctx.dt_scale）
+    origin_x: float  # 球心窗口 x（ctx.x()）
+    origin_y: float  # 球心窗口 y（ctx.y()）
+    cursor_mx: float  # 指针相对球心的内部 x
+    cursor_my: float  # 指针相对球心的内部 y
+    eye_dx: float  # 双眼半距（内部坐标，来自眼睛模块配置 eye_dx_screen）
 
     @classmethod
     def from_context(cls, ctx: Any) -> "MenuInput":
@@ -83,8 +84,8 @@ class FontMetricsMeasurer:
 class MenuIntentKind(Enum):
     """菜单向宿主表达的对外动作种类（C0 定义词汇，C4 控制器发射）。"""
 
-    CLOSE_REQUESTED = auto()    # 请求开始关闭动画（等价历史 self.close() 的对外语义）
-    CLOSED_FINISHED = auto()    # 关闭动画归零、需宿主恢复开菜单前快照
+    CLOSE_REQUESTED = auto()  # 请求开始关闭动画（等价历史 self.close() 的对外语义）
+    CLOSED_FINISHED = auto()  # 关闭动画归零、需宿主恢复开菜单前快照
 
 
 @dataclass(frozen=True)

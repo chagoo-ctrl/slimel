@@ -1,4 +1,5 @@
 """core 侧更新服务：检查线程、菜单数据、helper 启动。"""
+
 from __future__ import annotations
 
 import os
@@ -12,7 +13,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox
 
-from .engine import Plan, UpdateEngine, UpdateError
+from .engine import Plan, UpdateEngine
 from .menu import build_update_menu
 from .schedule import Schedule
 from .state import get_logger, read_json
@@ -32,9 +33,12 @@ class UpdateService(QObject):
         self.logger = get_logger(self.root)
         self.schedule = Schedule.load(self.root)
         self.engine = UpdateEngine(
-            self.root, self.manifest_url,
-            token=os.environ.get("SLIME_DL"), password=os.environ.get("SLIME_PASS"),
-            current_version=getattr(host, "version", ""), logger=self.logger,
+            self.root,
+            self.manifest_url,
+            token=os.environ.get("SLIME_DL"),
+            password=os.environ.get("SLIME_PASS"),
+            current_version=getattr(host, "version", ""),
+            logger=self.logger,
         )
         self._plan: Plan | None = None
         self._busy = False
@@ -109,8 +113,7 @@ class UpdateService(QObject):
         """确保本次进程内有下载令牌；只存内存，不落盘。"""
         if self.engine.token:
             return True
-        token, ok = QInputDialog.getText(
-            self.host, "更新凭证", "下载令牌（md5=...&expires=...）")
+        token, ok = QInputDialog.getText(self.host, "更新凭证", "下载令牌（md5=...&expires=...）")
         if not ok or not token.strip():
             return False
         self.engine.token = token.strip()
@@ -123,6 +126,8 @@ class UpdateService(QObject):
         self.check_now()
 
     def check_now(self):
+        # AUD2-12：_busy 只在主线程置位/清位；worker 线程绝不直接写 _busy，
+        # 避免主线程与 worker 无锁并发读写造成多跑/漏跑检查。
         if self._busy:
             return
         self._busy = True
@@ -131,13 +136,22 @@ class UpdateService(QObject):
     def _check_worker(self) -> None:
         try:
             plan = self.engine.check()
-            self.checkFinished.emit(plan)
         except Exception as exc:  # noqa: BLE001
-            self.checkFailed.emit(getattr(exc, "code", "CHECK_FAILED"))
-        finally:
-            self._busy = False
+            try:
+                self.checkFailed.emit(getattr(exc, "code", "CHECK_FAILED"))
+            except Exception:  # noqa: BLE001 - emit 自身异常：兜底回主线程清忙
+                self.logger.exception("check 失败结果回传失败")
+                QTimer.singleShot(0, self, lambda: self._on_check_failed("EMIT_FAILED"))
+            return
+        try:
+            self.checkFinished.emit(plan)
+        except Exception:  # noqa: BLE001 - emit 自身异常：兜底回主线程清忙
+            self.logger.exception("check 结果回传失败")
+            QTimer.singleShot(0, self, lambda: self._on_check_failed("EMIT_FAILED"))
 
     def _on_check(self, plan: Plan) -> None:
+        # 槽在主线程执行：最先清忙，保证后续检查可提交（AUD2-12）。
+        self._busy = False
         self._plan = plan
         self.schedule.mark_checked(self.root)
         refresh = getattr(self.host, "_refresh_menu_keep_page", None)
@@ -145,6 +159,8 @@ class UpdateService(QObject):
             refresh()
 
     def _on_check_failed(self, code: str) -> None:
+        # 槽在主线程执行：最先清忙，保证失败后可再次检查（AUD2-12）。
+        self._busy = False
         self.logger.warning("check failed: %s", code)
 
     def install_now(self):
@@ -154,8 +170,7 @@ class UpdateService(QObject):
         if not self._ensure_token():
             return
         if not self.engine.password:
-            password, ok = QInputDialog.getText(
-                self.host, "解压密码", "更新包解压密码", QLineEdit.EchoMode.Password)
+            password, ok = QInputDialog.getText(self.host, "解压密码", "更新包解压密码", QLineEdit.EchoMode.Password)
             if not ok or not password:
                 return
             self.engine.password = password
@@ -170,10 +185,13 @@ class UpdateService(QObject):
         if self.engine.password:
             env["SLIME_PASS"] = self.engine.password
         cmd = [sys.executable, str(helper), "--install", "--manifest-url", self.manifest_url]
-        kwargs: dict[str, Any] = {"cwd": str(self.root), "env": env,
-                                  "stdin": subprocess.DEVNULL,
-                                  "stdout": subprocess.DEVNULL,
-                                  "stderr": subprocess.DEVNULL}
+        kwargs: dict[str, Any] = {
+            "cwd": str(self.root),
+            "env": env,
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
         if os.name == "nt":
             kwargs["creationflags"] = 0x00000008 | 0x00000200
         else:
@@ -182,9 +200,10 @@ class UpdateService(QObject):
             subprocess.Popen(cmd, **kwargs)
             self.logger.info("helper started for %s", self.available_text)
             QMessageBox.information(
-                self.host, "更新",
-                "更新器已启动，主程序将退出并由更新器完成安装后重启。\n"
-                "如果更新失败，旧版本会自动回滚。")
+                self.host,
+                "更新",
+                "更新器已启动，主程序将退出并由更新器完成安装后重启。\n如果更新失败，旧版本会自动回滚。",
+            )
         except OSError:
             self.logger.exception("helper 启动失败")
             QMessageBox.warning(self.host, "更新", "更新器启动失败，详见 update.log。")
@@ -192,9 +211,7 @@ class UpdateService(QObject):
     def toggle_auto(self):
         self.schedule.auto_enabled = not self.schedule.auto_enabled
         if self.schedule.auto_enabled and not self.schedule.next_check:
-            self.schedule.next_check = self.schedule.compute_next(
-                datetime.now()
-            ).isoformat(timespec="seconds")
+            self.schedule.next_check = self.schedule.compute_next(datetime.now()).isoformat(timespec="seconds")
         self.schedule.save(self.root)
         refresh = getattr(self.host, "_refresh_menu_keep_page", None)
         if callable(refresh):

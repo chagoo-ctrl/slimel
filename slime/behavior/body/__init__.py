@@ -7,26 +7,27 @@
 纯几何工具仍在 Layer1 的 slime.shapes.geometry / slime.shapes.boolean，
 本包向下依赖它们，方向合法。
 """
+
 from __future__ import annotations
 
 from .deform import (
-    _deform_wake,
-    _deform_wander_shape,
-    _deform_stretch,
-    _deform_squash,
+    _deform_busy_wave,
+    _deform_membrane,
     _deform_menu_morph,
     _deform_poly,
-    _deform_membrane,
+    _deform_squash,
+    _deform_stretch,
+    _deform_wake,
+    _deform_wander_shape,
     _deform_wander_waves,
-    _deform_busy_wave,
 )
 from .path import (
-    build_body_path,
-    begin_body_path_cache,
-    end_body_path_cache,
     _build_body_path,
-    build_teardrop_path,
+    begin_body_path_cache,
+    build_body_path,
     build_combined_body_path,
+    build_teardrop_path,
+    end_body_path_cache,
 )
 
 __all__ = [

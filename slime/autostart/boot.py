@@ -21,6 +21,7 @@
 * 用户在「任务管理器 → 启动应用」里禁用后，Run 值仍然存在，本模块只读注册表
   会继续显示 ✓；该状态在 ``Explorer\\StartupApproved\\Run`` 里，v0.1.32 不解析。
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -40,8 +41,8 @@ VALUE_NAME = "Slimel"
 STATUS_UNSUPPORTED = "unsupported"
 STATUS_DISABLED = "disabled"
 STATUS_ENABLED = "enabled"
-STATUS_STALE = "stale"      # 有登记，但指向别的解释器/脚本（项目被移动、换 venv）
-STATUS_ERROR = "error"      # 注册表读/写失败（权限、策略等），详见 last_error
+STATUS_STALE = "stale"  # 有登记，但指向别的解释器/脚本（项目被移动、换 venv）
+STATUS_ERROR = "error"  # 注册表读/写失败（权限、策略等），详见 last_error
 
 
 def build_launch_command() -> List[str]:
@@ -93,14 +94,17 @@ class SystemBootManager:
     注册表即可覆盖全部分支，不需要 Windows 机器。
     """
 
-    def __init__(self, *, registry: Any = None,
-                 command_builder: Optional[Callable[[], List[str]]] = None,
-                 platform: Optional[str] = None) -> None:
-        self._registry: Optional[Any] = (
-            registry if registry is not None else _load_winreg())
+    def __init__(
+        self,
+        *,
+        registry: Any = None,
+        command_builder: Optional[Callable[[], List[str]]] = None,
+        platform: Optional[str] = None,
+    ) -> None:
+        # Any：winreg 仅在 Windows 可导入；非 None 由 supported 属性统一守卫
+        self._registry: Any = registry if registry is not None else _load_winreg()
         self._platform: str = platform if platform is not None else sys.platform
-        self._command_builder: Callable[[], List[str]] = (
-            command_builder or build_launch_command)
+        self._command_builder: Callable[[], List[str]] = command_builder or build_launch_command
         #: 最近一次失败的中文原因（成功时清空），供菜单/日志展示
         self.last_error: str = ""
 
@@ -161,8 +165,7 @@ class SystemBootManager:
 
         reg = self._registry
         try:
-            key = reg.CreateKeyEx(
-                reg.HKEY_CURRENT_USER, RUN_KEY, 0, self._flags(reg.KEY_SET_VALUE))
+            key = reg.CreateKeyEx(reg.HKEY_CURRENT_USER, RUN_KEY, 0, self._flags(reg.KEY_SET_VALUE))
             try:
                 reg.SetValueEx(key, VALUE_NAME, 0, reg.REG_SZ, command)
             finally:
@@ -185,9 +188,7 @@ class SystemBootManager:
         reg = self._registry
         try:
             try:
-                key = reg.OpenKey(
-                    reg.HKEY_CURRENT_USER, RUN_KEY, 0,
-                    self._flags(reg.KEY_SET_VALUE))
+                key = reg.OpenKey(reg.HKEY_CURRENT_USER, RUN_KEY, 0, self._flags(reg.KEY_SET_VALUE))
             except FileNotFoundError:
                 self.last_error = ""
                 return True
@@ -215,8 +216,7 @@ class SystemBootManager:
         elif before in (STATUS_DISABLED, STATUS_STALE):
             self.enable()
         else:
-            logger.warning("[boot] 状态 %s 不允许切换：%s",
-                           before, self.last_error or "未知原因")
+            logger.warning("[boot] 状态 %s 不允许切换：%s", before, self.last_error or "未知原因")
         return self.status()
 
     # ------------------------------------------------------------------
@@ -230,8 +230,7 @@ class SystemBootManager:
         """返回 Run 值；键/值不存在返回 None，类型不对返回空串。"""
         reg = self._registry
         try:
-            key = reg.OpenKey(reg.HKEY_CURRENT_USER, RUN_KEY, 0,
-                              self._flags(reg.KEY_READ))
+            key = reg.OpenKey(reg.HKEY_CURRENT_USER, RUN_KEY, 0, self._flags(reg.KEY_READ))
         except FileNotFoundError:
             # 整个 Run 键都不存在（极少见）：等价于没有登记
             return None

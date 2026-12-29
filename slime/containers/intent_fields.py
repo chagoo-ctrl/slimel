@@ -6,6 +6,7 @@ poly_*、触手 tentacles、附加形状 extra_shapes、自主移动 desired_vx/
 不直接碰物理。SlimeBall 持有一个实例，旧 ``ctx.expression`` 等名字经
 LegacyFields mixin 的 property 兼容，外部零改动。Layer0 纯数据。
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,17 +20,17 @@ class IntentFields:
     expression: str = "normal"
     desired_vx: float = 0.0
     desired_vy: float = 0.0
-    poly_sides: int = 0          # 0=圆，3/4/5/6=多边形
-    poly_morph: float = 0.0      # 0=圆，1=多边形
+    poly_sides: int = 0  # 0=圆，3/4/5/6=多边形
+    poly_morph: float = 0.0  # 0=圆，1=多边形
     tentacles: List[Dict[str, Any]] = field(default_factory=list)
     extra_shapes: List[Dict[str, Any]] = field(default_factory=list)
-    wander_shape: float = 0.0    # 台型变形量 0~1（平滑后）
-    wander_dir_x: float = 0.0    # 前进方向单位向量 x
-    wander_dir_y: float = 0.0    # 前进方向单位向量 y
+    wander_shape: float = 0.0  # 台型变形量 0~1（平滑后）
+    wander_dir_x: float = 0.0  # 前进方向单位向量 x
+    wander_dir_y: float = 0.0  # 前进方向单位向量 y
     wander_waves: List[float] = field(default_factory=list)
-    busy_wave_target: float = 0.0    # 目标强度 0/1（是否等待）
+    busy_wave_target: float = 0.0  # 目标强度 0/1（是否等待）
     busy_wave_strength: float = 0.0  # 平滑后强度（缓入缓出）
-    busy_wave_phase: float = 0.0     # 行波相位（弧度）
+    busy_wave_phase: float = 0.0  # 行波相位（弧度）
 
     def reset_shape_intent(self) -> None:
         """复位形状类意图（demo.stop / 表单确认后回到常态圆身）。"""

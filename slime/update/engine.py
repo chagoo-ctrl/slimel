@@ -2,9 +2,9 @@
 
 本模块不 import Qt；helper/CLI 和测试共用。core 运行时的进程控制通过 UpdateHost。
 """
+
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import time
@@ -16,12 +16,11 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .backup import BackupManager
-from .downloader import DownloadError, download_file, with_token
+from .downloader import download_file, with_token
 from .hosts import UpdateHost
 from .manifest import Component, Manifest, ManifestError, parse_manifest
-from .state import (UpdateStateStore, atomic_write_json, get_logger, make_run_id,
-                    now_iso, read_json)
-from .verifier import VerifyError, prepare_zip, safe_extract_zip
+from .state import UpdateStateStore, get_logger, make_run_id, now_iso, read_json
+from .verifier import prepare_zip, safe_extract_zip
 from .version import is_newer, parse_version, satisfies
 
 try:  # Python 3.11+
@@ -58,11 +57,13 @@ class Plan:
             "schema": 1,
             "checked_at": self.checked_at,
             "state": state,
-            "core": ({"local": self.local_core, "remote": self.core.version}
-                     if self.core else {"local": self.local_core, "remote": self.local_core}),
+            "core": (
+                {"local": self.local_core, "remote": self.core.version}
+                if self.core
+                else {"local": self.local_core, "remote": self.local_core}
+            ),
             "scripts": [
-                {"id": c.id, "local": self.local_scripts.get(c.id, ""), "remote": c.version}
-                for c in self.scripts
+                {"id": c.id, "local": self.local_scripts.get(c.id, ""), "remote": c.version} for c in self.scripts
             ],
             "blocked": list(self.blocked),
             "skipped": list(self.skipped),
@@ -70,10 +71,17 @@ class Plan:
 
 
 class UpdateEngine:
-    def __init__(self, root: str | Path, manifest_url: str, *,
-                 token: str | None = None, password: str | None = None,
-                 host: UpdateHost | None = None, current_version: str = "",
-                 logger=None):
+    def __init__(
+        self,
+        root: str | Path,
+        manifest_url: str,
+        *,
+        token: str | None = None,
+        password: str | None = None,
+        host: UpdateHost | None = None,
+        current_version: str = "",
+        logger=None,
+    ):
         self.root = Path(root)
         self.manifest_url = manifest_url
         self.token = token or os.environ.get("SLIME_DL", "")
@@ -91,18 +99,23 @@ class UpdateEngine:
         data = read_json(self.root / "slime-version.json", {}) or {}
         return str(data.get("version") or self.current_version or "0.0.0")
 
+    def _user_agent(self) -> str:
+        """UA 随安装根目录 slime-version.json 动态取值（DEP-1，不再硬编码）。"""
+        return f"Slimel-Updater/{self._local_core_version()}"
+
     def _local_script_version(self, script_id: str) -> str:
         path = self.root / "slime" / "script" / "scripts" / script_id / "pyproject.toml"
         try:
             data = tomllib.loads(path.read_text(encoding="utf-8"))
-            return str(data.get("project", {}).get("version")
-                       or data.get("tool", {}).get("slimel", {}).get("version") or "")
+            return str(
+                data.get("project", {}).get("version") or data.get("tool", {}).get("slimel", {}).get("version") or ""
+            )
         except (OSError, ValueError):
             return ""
 
     def _fetch_manifest(self, run_id: str) -> Manifest:
         url = with_token(self.manifest_url, self.token)
-        req = urllib.request.Request(url, headers={"User-Agent": "Slimel-Updater/0.1.33"})
+        req = urllib.request.Request(url, headers={"User-Agent": self._user_agent()})
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310
                 raw = resp.read(1024 * 1024 + 1)
@@ -135,7 +148,9 @@ class UpdateEngine:
                 blocked.append("CURRENT_VERSION_REVOKED")
             core = None
             try:
-                if is_newer(manifest.core.version, local_core) and not manifest.is_revoked("core", manifest.core.version):
+                if is_newer(manifest.core.version, local_core) and not manifest.is_revoked(
+                    "core", manifest.core.version
+                ):
                     core = manifest.core
             except ValueError:
                 blocked.append("VERSION_INVALID")
@@ -157,20 +172,36 @@ class UpdateEngine:
                         scripts.append(comp)
                 except ValueError:
                     continue
-            plan = Plan(run_id=run_id, manifest=manifest, local_core=local_core,
-                        local_scripts=local_scripts, core=core, scripts=tuple(scripts),
-                        blocked=blocked, skipped=skipped)
+            plan = Plan(
+                run_id=run_id,
+                manifest=manifest,
+                local_core=local_core,
+                local_scripts=local_scripts,
+                core=core,
+                scripts=tuple(scripts),
+                blocked=blocked,
+                skipped=skipped,
+            )
             self.state.write_result(plan.to_result())
-            self.logger.info("check state=%s core=%s scripts=%s blocked=%s",
-                             plan.to_result()["state"],
-                             core.version if core else "-",
-                             ",".join(c.id for c in scripts) or "-", blocked)
+            self.logger.info(
+                "check state=%s core=%s scripts=%s blocked=%s",
+                plan.to_result()["state"],
+                core.version if core else "-",
+                ",".join(c.id for c in scripts) or "-",
+                blocked,
+            )
             return plan
         except UpdateError as exc:
-            self.state.write_result({
-                "schema": 1, "checked_at": now_iso(), "state": "failed",
-                "error": exc.code, "message": str(exc), "blocked": [],
-            })
+            self.state.write_result(
+                {
+                    "schema": 1,
+                    "checked_at": now_iso(),
+                    "state": "failed",
+                    "error": exc.code,
+                    "message": str(exc),
+                    "blocked": [],
+                }
+            )
             self.logger.error("check failed code=%s message=%s", exc.code, exc)
             raise
 
@@ -209,11 +240,10 @@ class UpdateEngine:
             run_dir = self.updates_dir / plan.run_id
             run_dir.mkdir(parents=True, exist_ok=True)
             components = ([plan.core] if plan.core else []) + list(plan.scripts)
-            need = sum(c.size for c in components if c) * 3 + 50 * 1024 * 1024
+            need = sum(c.size for c in components if c) * 3 + 50 * 1024 * 1024  # type: ignore[misc]  # 动态迭代/生成器
             if shutil.disk_usage(self.root).free < need:
                 raise UpdateError("DISK_FULL", "磁盘空间不足")
-            self.state.begin(plan.run_id, (plan.core or plan.scripts[0]).version,
-                             [c.id for c in components if c])
+            self.state.begin(plan.run_id, (plan.core or plan.scripts[0]).version, [c.id for c in components if c])
             downloaded: dict[str, tuple[Path, Path]] = {}
             try:
                 self.state.step("downloading", "download")
@@ -221,8 +251,9 @@ class UpdateEngine:
                     assert comp is not None
                     limit = 200 * 1024 * 1024 if comp.id == "core" else 50 * 1024 * 1024
                     raw = run_dir / f"{comp.id}.download"
-                    sha, size = download_file(comp.url, raw, max_bytes=limit,
-                                              token=self.token, timeout=20.0)
+                    sha, size = download_file(
+                        comp.url, raw, max_bytes=limit, token=self.token, timeout=20.0, ua=self._user_agent()
+                    )
                     if sha.lower() != comp.sha256.lower() or size != comp.size:
                         raise UpdateError("HASH_MISMATCH", f"{comp.id} 密文校验失败")
                     zip_path = run_dir / f"{comp.id}.zip"
@@ -244,17 +275,20 @@ class UpdateEngine:
                     raise
                 self.state.step("success", "done")
                 self.state.clear_journal()
-                result = {"ok": True, "run_id": plan.run_id,
-                          "core": plan.core.version if plan.core else None,
-                          "scripts": [c.id for c in plan.scripts]}
-                self.state.write_result({"schema": 1, "checked_at": now_iso(),
-                                         "state": "success", **result})
+                result = {
+                    "ok": True,
+                    "run_id": plan.run_id,
+                    "core": plan.core.version if plan.core else None,
+                    "scripts": [c.id for c in plan.scripts],
+                }
+                self.state.write_result({"schema": 1, "checked_at": now_iso(), "state": "success", **result})
                 return result
             except Exception as exc:  # noqa: BLE001 - 任何失败都要落状态，不能停在 installing
                 code = getattr(exc, "code", "UPDATE_FAILED")
                 self.state.step("failed", "error", str(exc))
-                self.state.write_result({"schema": 1, "checked_at": now_iso(),
-                                         "state": "failed", "error": code, "message": str(exc)})
+                self.state.write_result(
+                    {"schema": 1, "checked_at": now_iso(), "state": "failed", "error": code, "message": str(exc)}
+                )
                 self.logger.error("install failed code=%s message=%s", code, exc)
                 raise UpdateError(code, str(exc)) from exc
 
@@ -275,7 +309,7 @@ class UpdateEngine:
                 shutil.copytree(src, dst, dirs_exist_ok=True)
         status = self.host.status() if self.host else {}
         running = bool(status.get("core_running", False)) if self.host else False
-        if running and not self.host.stop_core(20.0):
+        if running and not self.host.stop_core(20.0):  # type: ignore[union-attr]  # Qt 可选返回
             raise UpdateError("CORE_STOP_TIMEOUT", "主程序未能退出")
         try:
             backup = self.backups.backup_core(plan.local_core)
@@ -320,7 +354,7 @@ class UpdateEngine:
             raise UpdateError("PACKAGE_INVALID", f"{script_id} 包结构不完整")
         status = self.host.status() if self.host else {}
         running = bool(status.get("core_running", False)) if self.host else False
-        if running and not self.host.unload_script(script_id, 15.0):
+        if running and not self.host.unload_script(script_id, 15.0):  # type: ignore[union-attr]  # Qt 可选返回
             raise UpdateError("SCRIPT_UNLOAD_FAILED", f"{script_id} 卸载失败")
         old_status = status
         try:

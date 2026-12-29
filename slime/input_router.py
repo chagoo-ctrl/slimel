@@ -16,6 +16,7 @@ Qt 事件壳（mousePressEvent / mouseMoveEvent / mouseReleaseEvent）仍留主�
 - keyPressEvent/wheelEvent/eventFilter 已委托 FormController、_update_screen_geo
   属多屏几何切换，均不在本模块。
 """
+
 from __future__ import annotations
 
 import logging
@@ -25,15 +26,15 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from PySide6.QtCore import Qt, QPointF
+from PySide6.QtCore import QPointF, Qt
 
-from .physics import REF_DT
-from .states import (begin_drag, open_menu, release_hang, release_drag,
-                     IDLE, DRAG, HANG, FLY, STICK, RELEASE, FALL, MENU)
 from .behavior.body.path import build_body_path
+from .physics import REF_DT
+from .states import DRAG, FALL, FLY, HANG, IDLE, MENU, RELEASE, STICK, begin_drag, open_menu, release_drag, release_hang
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPoint, QEvent
+    from PySide6.QtCore import QEvent, QPoint
+
     from slime_ball import SlimeBall
 
 _logger = logging.getLogger(__name__)
@@ -41,20 +42,22 @@ _logger = logging.getLogger(__name__)
 
 class PressAction(str, Enum):
     """一次鼠标按下的路由结果（主窗口薄壳据此补 Qt 副作用）。"""
-    FORM_PRESS = "form_press"        # 表单打开时左键：交 FormController.press
-    FORM_CANCEL = "form_cancel"      # 表单打开时右键命中：FormController.cancel
-    MENU_CLICK = "menu_click"        # 菜单激活时左键命中：menu.handle_click
-    MENU_CLOSE = "menu_close"        # 菜单激活时右键命中、非忙碌：menu.close
+
+    FORM_PRESS = "form_press"  # 表单打开时左键：交 FormController.press
+    FORM_CANCEL = "form_cancel"  # 表单打开时右键命中：FormController.cancel
+    MENU_CLICK = "menu_click"  # 菜单激活时左键命中：menu.handle_click
+    MENU_CLOSE = "menu_close"  # 菜单激活时右键命中、非忙碌：menu.close
     INSTALL_CANCEL = "install_cancel"  # 菜单激活时右键命中、安装忙碌：取消安装
-    GRAB = "grab"                    # 非菜单态左键命中身体：抓起（主窗口补涟漪/粒子）
-    OPEN_MENU = "open_menu"          # 非菜单态右键命中身体、且非拖动/悬挂：开菜单
-    IGNORE = "ignore"                # 点在透明区：主窗口 e.ignore() 穿透给下层
-    NONE = "none"                    # 不消费（其它按键 / 拖动悬挂中的右键），保持默认
+    GRAB = "grab"  # 非菜单态左键命中身体：抓起（主窗口补涟漪/粒子）
+    OPEN_MENU = "open_menu"  # 非菜单态右键命中身体、且非拖动/悬挂：开菜单
+    IGNORE = "ignore"  # 点在透明区：主窗口 e.ignore() 穿透给下层
+    NONE = "none"  # 不消费（其它按键 / 拖动悬挂中的右键），保持默认
 
 
 @dataclass
 class PressResult:
     """route_press 的结果。grab_local 仅 GRAB 时给出身体命中的内部坐标。"""
+
     action: PressAction
     grab_local: Optional[Tuple[float, float]] = None
 
@@ -68,8 +71,7 @@ def hit_body(ctx: "SlimeBall", gpos: "QPoint") -> bool:
     lm = ctx.mapFromGlobal(gpos)
     try:
         # 命中检测在帧间发生，显式禁用缓存，避免读到上一帧残留路径
-        return build_body_path(ctx, use_cache=False).contains(
-            QPointF(lm.x() / ctx.S, lm.y() / ctx.S))
+        return build_body_path(ctx, use_cache=False).contains(QPointF(lm.x() / ctx.S, lm.y() / ctx.S))
     except Exception as ex:
         ctx._hit_body_error_count += 1
         now = time.time()
@@ -77,7 +79,11 @@ def hit_body(ctx: "SlimeBall", gpos: "QPoint") -> bool:
         if now - ctx._hit_body_last_log > 5.0:
             _logger.warning(
                 "_hit_body build_body_path raised %s (累计 %d 次): %s",
-                type(ex).__name__, ctx._hit_body_error_count, ex, exc_info=True)
+                type(ex).__name__,
+                ctx._hit_body_error_count,
+                ex,
+                exc_info=True,
+            )
             ctx._hit_body_last_log = now
         return False
 
@@ -102,8 +108,8 @@ class MouseVelocityTracker:
         self.prev_gpos = gpos
         # 归一化到基准帧率（dt 很小时避免除零）
         f = REF_DT / max(ctx.dt, 0.001)
-        dvx *= f
-        dvy *= f
+        dvx *= f  # type: ignore[assignment]  # 遗留：None/float/int 兼容
+        dvy *= f  # type: ignore[assignment]  # 遗留：None/float/int 兼容
         s = ctx.cfg.mouse_vel_smooth
         ctx.mouse_vx = ctx.mouse_vx * (1 - s) + dvx * s
         ctx.mouse_vy = ctx.mouse_vy * (1 - s) + dvy * s
@@ -115,7 +121,7 @@ def route_press(ctx: "SlimeBall", button: "QEvent", gpos: "QPoint") -> PressResu
     表单/菜单/状态迁移等非 QWidget 副作用在此经 ctx 完成；命中身体左键抓起时的
     涟漪与粒子发射属渲染副作用，交还主窗口（通过 grab_local 给出内部坐标）。
     """
-    if button == Qt.LeftButton:
+    if button == Qt.MouseButton.LeftButton:
         # 球内表单打开时：左键交给表单（编辑格/确认/取消），不触发拖动
         if ctx.form_controller.req is not None:
             ctx.form_controller.press(gpos)
@@ -136,10 +142,9 @@ def route_press(ctx: "SlimeBall", button: "QEvent", gpos: "QPoint") -> PressResu
         if ctx.state in (IDLE, STICK, FLY, RELEASE, FALL):
             begin_drag(ctx, gpos)  # 用户意图：抓起（统一迁移入口，P-7）
         lm = ctx.mapFromGlobal(gpos)
-        return PressResult(PressAction.GRAB,
-                           (lm.x() / ctx.S, lm.y() / ctx.S))
+        return PressResult(PressAction.GRAB, (lm.x() / ctx.S, lm.y() / ctx.S))
 
-    if button == Qt.RightButton:
+    if button == Qt.MouseButton.RightButton:
         # 球内表单打开时：右键=取消表单（等价点「✗取消」）
         if ctx.form_controller.req is not None:
             if hit_body(ctx, gpos):
@@ -180,7 +185,7 @@ def route_move(ctx: "SlimeBall", gpos: "QPoint") -> "Optional[QPoint]":
 def route_release(ctx: "SlimeBall", button: "QEvent") -> bool:
     """路由鼠标松手：仅左键消费。HANG 按速度高速甩出/低速落下，DRAG 回 IDLE。
     返回是否处理（非左键返回 False，且不改动 dragging，与原实现一致）。"""
-    if button != Qt.LeftButton:
+    if button != Qt.MouseButton.LeftButton:
         return False
     ctx.dragging = False
     if ctx.state == HANG:

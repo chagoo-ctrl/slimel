@@ -17,46 +17,61 @@ particles / render / ui 等所有上层提供**无状态、零 ctx、可复用**
     paint_kit.py   投影 → 描边 → 填充 三件套
     glyphs.py      具名语义图元 + 注册表（disc/ring/check/chevron/arrow/slime…）
 """
-from .primitives import (
-    prim_circle_path,
-    prim_rect_path,
-    rounded_rect_path,
-    regular_polygon_path,
-    triangle_path,
-    squircle_path,
-    polygon_path,
-)
-from .smooth import smooth_path
-from .text_path import aligned_text_path, centered_text_path
-from .pen import with_alpha, rounded_pen
-from .paint_kit import paint_text_triplet
+
 from .glyphs import (
     GLYPHS,
     build_glyph,
-    glyph_disc,
-    glyph_ring,
-    glyph_squircle,
+    glyph_arrow_left,
     glyph_check,
     glyph_chevron_right,
-    glyph_arrow_left,
-    glyph_toggle_dot,
+    glyph_disc,
+    glyph_ring,
     glyph_slime,
+    glyph_squircle,
+    glyph_toggle_dot,
 )
+from .paint_kit import paint_text_triplet
+from .pen import rounded_pen, with_alpha
+from .primitives import (
+    polygon_path,
+    prim_circle_path,
+    prim_rect_path,
+    regular_polygon_path,
+    rounded_rect_path,
+    squircle_path,
+    triangle_path,
+)
+from .smooth import smooth_path
+from .text_path import aligned_text_path, centered_text_path
 
 __all__ = [
     # 路径原语
-    "prim_circle_path", "prim_rect_path", "rounded_rect_path",
-    "regular_polygon_path", "triangle_path", "squircle_path", "polygon_path",
+    "prim_circle_path",
+    "prim_rect_path",
+    "rounded_rect_path",
+    "regular_polygon_path",
+    "triangle_path",
+    "squircle_path",
+    "polygon_path",
     # 平滑
     "smooth_path",
     # 文字路径
-    "aligned_text_path", "centered_text_path",
+    "aligned_text_path",
+    "centered_text_path",
     # 笔刷工厂
-    "with_alpha", "rounded_pen",
+    "with_alpha",
+    "rounded_pen",
     # 绘制三件套
     "paint_text_triplet",
     # 图元
-    "GLYPHS", "build_glyph", "glyph_disc", "glyph_ring", "glyph_squircle",
-    "glyph_check", "glyph_chevron_right", "glyph_arrow_left",
-    "glyph_toggle_dot", "glyph_slime",
+    "GLYPHS",
+    "build_glyph",
+    "glyph_disc",
+    "glyph_ring",
+    "glyph_squircle",
+    "glyph_check",
+    "glyph_chevron_right",
+    "glyph_arrow_left",
+    "glyph_toggle_dot",
+    "glyph_slime",
 ]

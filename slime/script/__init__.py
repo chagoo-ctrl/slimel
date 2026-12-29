@@ -16,34 +16,63 @@
 脚本放在 ``slime/script/scripts/`` 下，运行期配置与编号状态放在
 ``slime/script/script_configs/`` 下。脚本编写规范见 SCRIPT_GUIDE.md。
 """
-from .manager import (ScriptManager, ScriptInstance, ScriptLoadError,
-                      TYPE_TOOL, TYPE_BRAIN, BRAIN_FAIL_THRESHOLD,
-                      DANGER_PERMISSIONS)
-from .config_store import ScriptConfigStore, META_KEY
-from .id_allocator import SettingIDAllocator, IDAllocationError, Allocation
-from .message_hub import MessageHub
+
+from .config_store import META_KEY, ScriptConfigStore
+from .id_allocator import Allocation, IDAllocationError, SettingIDAllocator
 from .installer import PipInstaller, pip_requirement
-from .registry import (SCRIPT_SETTINGS, CAT_SCRIPT, VALID_VTYPES,
-                       register_script_settings, clear_script_settings,
-                       validate_settings_decl, get_script_setting_by_id,
-                       get_script_settings_by_script,
-                       get_declared_defaults, clear_all as clear_script_registry)
+from .manager import (
+    BRAIN_FAIL_THRESHOLD,
+    DANGER_PERMISSIONS,
+    TYPE_BRAIN,
+    TYPE_TOOL,
+    ScriptInstance,
+    ScriptLoadError,
+    ScriptManager,
+)
+from .message_hub import MessageHub
+from .registry import (
+    CAT_SCRIPT,
+    SCRIPT_SETTINGS,
+    VALID_VTYPES,
+    clear_script_settings,
+    get_declared_defaults,
+    get_script_setting_by_id,
+    get_script_settings_by_script,
+    register_script_settings,
+    validate_settings_decl,
+)
+from .registry import clear_all as clear_script_registry
+
 __all__ = [
     # 总调度
-    "ScriptManager", "ScriptInstance", "ScriptLoadError",
-    "TYPE_TOOL", "TYPE_BRAIN", "BRAIN_FAIL_THRESHOLD", "DANGER_PERMISSIONS",
+    "ScriptManager",
+    "ScriptInstance",
+    "ScriptLoadError",
+    "TYPE_TOOL",
+    "TYPE_BRAIN",
+    "BRAIN_FAIL_THRESHOLD",
+    "DANGER_PERMISSIONS",
     # 配置存储
-    "ScriptConfigStore", "META_KEY",
+    "ScriptConfigStore",
+    "META_KEY",
     # 编号分配
-    "SettingIDAllocator", "IDAllocationError", "Allocation",
+    "SettingIDAllocator",
+    "IDAllocationError",
+    "Allocation",
     # 本地消息总线
     "MessageHub",
     # 缺依赖自动安装
-    "PipInstaller", "pip_requirement",
+    "PipInstaller",
+    "pip_requirement",
     # 注册表
-    "SCRIPT_SETTINGS", "CAT_SCRIPT", "VALID_VTYPES",
-    "register_script_settings", "clear_script_settings",
-    "validate_settings_decl", "get_script_setting_by_id",
-    "get_script_settings_by_script", "get_declared_defaults",
+    "SCRIPT_SETTINGS",
+    "CAT_SCRIPT",
+    "VALID_VTYPES",
+    "register_script_settings",
+    "clear_script_settings",
+    "validate_settings_decl",
+    "get_script_setting_by_id",
+    "get_script_settings_by_script",
+    "get_declared_defaults",
     "clear_script_registry",
 ]

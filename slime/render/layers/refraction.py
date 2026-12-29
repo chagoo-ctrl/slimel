@@ -2,6 +2,7 @@
 
 轮廓内侧亮带：粗白描边，clip 后只剩内侧一半（玻璃边缘聚光）。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -29,9 +30,8 @@ class RefractionLayer:
         path = build_body_path(ctx)
         p.save()
         p.setClipPath(path)
-        pen = rounded_pen((255, 255, 255), cfg.refract_rim_width,
-                          cfg.refract_rim_alpha)
+        pen = rounded_pen((255, 255, 255), cfg.refract_rim_width, cfg.refract_rim_alpha)
         p.setPen(pen)
-        p.setBrush(Qt.NoBrush)
+        p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
         p.restore()

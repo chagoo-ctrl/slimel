@@ -3,11 +3,12 @@
 顶部环境光高光斑：白色径向渐变椭圆，clip 在身体轮廓内。位置在身体上半部；
 水滴状态落在质心上方（肩部），粘墙时被轮廓裁切。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QPointF
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPainter, QRadialGradient
 
 from ...behavior.body.path import build_body_path
@@ -36,10 +37,9 @@ class SpecularLayer:
         grad = QRadialGradient(sx, sy, rx)
         a = cfg.specular_alpha
         grad.setColorAt(0.0, QColor(255, 255, 255, a))
-        grad.setColorAt(cfg.specular_mid_stop,
-                        QColor(255, 255, 255, int(a * cfg.specular_mid_alpha_ratio)))
+        grad.setColorAt(cfg.specular_mid_stop, QColor(255, 255, 255, int(a * cfg.specular_mid_alpha_ratio)))
         grad.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(grad)
         p.drawEllipse(QPointF(sx, sy), rx, ry)
         p.restore()

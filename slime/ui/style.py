@@ -19,6 +19,7 @@
 int/float/str/bool/tuple/None，**禁止 QColor/QPen 等 QtGui 对象**（AST 护栏强制），
 绘制层（C5）才把这些纯数据翻译成 Qt 对象。
 """
+
 from __future__ import annotations
 
 from copy import deepcopy

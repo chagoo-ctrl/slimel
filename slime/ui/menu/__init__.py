@@ -4,19 +4,7 @@ C0 三端口 / C2 model / C3 box / C4 controller / C5 menu_paint / C6 view /
 C8 icons（可选图标主题，默认不启用）已落地；旧 ``from slime.menu import SlimeMenu``
 兼容路径统一并入 ``slime.legacy`` 门面，内部代码直接从 ``slime.ui.menu.view`` 导入。
 """
-from .ports import (
-    FontMetricsMeasurer,
-    MenuInput,
-    MenuIntent,
-    MenuIntentKind,
-    TextMeasurer,
-)
-from .model import (
-    BACK_LABEL,
-    MenuKind,
-    MenuModel,
-    MenuNode,
-)
+
 from .controller import (
     ACTIVE_EPSILON,
     DRAW_MIN_OPEN,
@@ -39,6 +27,20 @@ from .menu_paint import (
     row_pseudo,
     shared_effects,
 )
+from .model import (
+    BACK_LABEL,
+    MenuKind,
+    MenuModel,
+    MenuNode,
+)
+from .ports import (
+    FontMetricsMeasurer,
+    MenuInput,
+    MenuIntent,
+    MenuIntentKind,
+    TextMeasurer,
+)
+
 # C6：Qt 薄视图最后导出（依赖上面的 model/controller/menu_paint）
 from .view import SlimeMenu
 

@@ -2,23 +2,32 @@
 build_body_path 是对外主入口，按状态分发到水滴或组合轮廓。
 帧缓存：物理更新后 begin，渲染后 end（由 slime_ball 的 try/finally 保证释放）。
 """
+
 from __future__ import annotations
 
 import math
 from typing import TYPE_CHECKING
+
 from PySide6.QtGui import QPainterPath
+
 from ...gfx.smooth import smooth_path
-from ...states import HANG, RELEASE, STICK, FALL, MENU
+from ...states import FALL, HANG, MENU, RELEASE
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
-from ...shapes.geometry import (_teardrop_geometry, _polygon_edge_radii)
+from ...shapes.boolean import _build_extra_paths, _union_paths, prim_tentacle_path
+from ...shapes.geometry import _polygon_edge_radii, _teardrop_geometry
 from .deform import (
-    _deform_wake, _deform_wander_shape, _deform_stretch, _deform_squash,
-    _deform_menu_morph, _deform_poly, _deform_membrane, _deform_wander_waves,
     _deform_busy_wave,
+    _deform_membrane,
+    _deform_menu_morph,
+    _deform_poly,
+    _deform_squash,
+    _deform_stretch,
+    _deform_wake,
+    _deform_wander_shape,
+    _deform_wander_waves,
 )
-from ...shapes.boolean import _union_paths, prim_tentacle_path, _build_extra_paths
 
 
 def build_body_path(ctx: "SlimeBall", use_cache: bool = True) -> QPainterPath:
@@ -30,7 +39,7 @@ def build_body_path(ctx: "SlimeBall", use_cache: bool = True) -> QPainterPath:
     鼠标事件中的命中检测在帧间发生，应传 use_cache=False 避免读到上一帧残留。
     """
     if use_cache:
-        cached = getattr(ctx, '_body_path_cache', None)
+        cached = getattr(ctx, "_body_path_cache", None)
         if cached is not None:
             return cached
     return _build_body_path(ctx)
@@ -64,27 +73,33 @@ def build_teardrop_path(ctx: "SlimeBall") -> QPainterPath:
     """
     cfg = ctx.cfg
     geo = _teardrop_geometry(
-        ctx.body_cx, ctx.body_cy, ctx.R, ctx.ax, ctx.ay,
+        ctx.body_cx,
+        ctx.body_cy,
+        ctx.R,
+        ctx.ax,
+        ctx.ay,
         cfg.teardrop_tip_width_screen / ctx.S,
-        cfg.teardrop_corner_ratio, cfg.teardrop_corner_n,
-        cfg.teardrop_arc_segments, cfg.teardrop_smooth_range,
-        cfg.teardrop_min_tip_ratio)
+        cfg.teardrop_corner_ratio,
+        cfg.teardrop_corner_n,
+        cfg.teardrop_arc_segments,
+        cfg.teardrop_smooth_range,
+        cfg.teardrop_min_tip_ratio,
+    )
     if geo is None:
         return build_combined_body_path(ctx)
-    n_arc = geo['arc_seg']
-    near = geo['a_left'] - geo['a_right']
+    n_arc = geo["arc_seg"]
+    near = geo["a_left"] - geo["a_right"]
     if near < 0:
         near += 2 * math.pi
     span = 2 * math.pi - near
-    bx, by, R = geo['bx'], geo['by'], geo['R']
-    ux, uy, vx, vy = geo['ux'], geo['uy'], geo['vx'], geo['vy']
+    bx, by, R = geo["bx"], geo["by"], geo["R"]
+    ux, uy, vx, vy = geo["ux"], geo["uy"], geo["vx"], geo["vy"]
     path = QPainterPath()
-    path.moveTo(geo['T_right'][0], geo['T_right'][1])
+    path.moveTo(geo["T_right"][0], geo["T_right"][1])
     for i in range(1, n_arc + 1):
-        a = geo['a_right'] - span * i / n_arc
-        path.lineTo(bx + R * (math.cos(a) * ux + math.sin(a) * vx),
-                    by + R * (math.cos(a) * uy + math.sin(a) * vy))
-    for px, py in geo['cap_pts']:
+        a = geo["a_right"] - span * i / n_arc
+        path.lineTo(bx + R * (math.cos(a) * ux + math.sin(a) * vx), by + R * (math.cos(a) * uy + math.sin(a) * vy))
+    for px, py in geo["cap_pts"]:
         path.lineTo(px, py)
     path.closeSubpath()
     return path
@@ -109,7 +124,7 @@ def build_combined_body_path(ctx: "SlimeBall") -> QPainterPath:
     rr_hw = rr_hh = rr_s = 0.0
     rr_n = 2.0
     rr_cx = rr_cy = 0.0
-    if ctx.state == MENU and hasattr(ctx, 'active_panel'):
+    if ctx.state == MENU and hasattr(ctx, "active_panel"):
         panel = ctx.active_panel()
         morph = panel.open_amount
         if morph > cfg.morph_threshold:
@@ -120,8 +135,8 @@ def build_combined_body_path(ctx: "SlimeBall") -> QPainterPath:
         else:
             rr_cx, rr_cy = cx, cy
     # ---- 预计算：多边形身体参数 ----
-    poly_sides = int(getattr(ctx, 'poly_sides', 0) or 0)
-    poly_morph = float(getattr(ctx, 'poly_morph', 0.0) or 0.0)
+    poly_sides = int(getattr(ctx, "poly_sides", 0) or 0)
+    poly_morph = float(getattr(ctx, "poly_morph", 0.0) or 0.0)
     if poly_sides >= 3 and poly_morph > cfg.morph_threshold:
         # 本体圆是多边形的内接圆（内切圆=R），多边形在圆外
         inradius = R
@@ -129,42 +144,48 @@ def build_combined_body_path(ctx: "SlimeBall") -> QPainterPath:
         pc_s = inradius * cfg.poly_corner_ratio
         pc_n = cfg.poly_corner_n
         rot = math.pi / poly_sides if poly_sides % 2 == 0 else 0.0
-        p_angs, p_rads = _polygon_edge_radii(
-            cx, cy, poly_sides, R_poly, pc_s, pc_n, rotation=rot)
+        p_angs, p_rads = _polygon_edge_radii(cx, cy, poly_sides, R_poly, pc_s, pc_n, rotation=rot)
     else:
         poly_morph = 0.0
-        p_angs = p_rads = None
+        p_angs = p_rads = None  # type: ignore[assignment]  # 遗留：None/float/int 兼容
     # ---- 预计算：漫游台型变形参数 ----
-    wshape = float(getattr(ctx, 'wander_shape', 0.0) or 0.0)
+    wshape = float(getattr(ctx, "wander_shape", 0.0) or 0.0)
     wgeo = None
     if wshape > cfg.morph_threshold:
-        wdx = float(getattr(ctx, 'wander_dir_x', 0.0) or 0.0)
-        wdy = float(getattr(ctx, 'wander_dir_y', 0.0) or 0.0)
+        wdx = float(getattr(ctx, "wander_dir_x", 0.0) or 0.0)
+        wdy = float(getattr(ctx, "wander_dir_y", 0.0) or 0.0)
         wdn = math.hypot(wdx, wdy)
         if wdn > 1e-6:
             wdx, wdy = wdx / wdn, wdy / wdn
             tip_d = cfg.wander_shape_tip_dist * R
             hw = cfg.wander_shape_tip_hw * R
             wgeo = _teardrop_geometry(
-                cx, cy, R,
-                cx - wdx * tip_d, cy - wdy * tip_d,
-                hw, cfg.wander_shape_corner_ratio,
+                cx,
+                cy,
+                R,
+                cx - wdx * tip_d,
+                cy - wdy * tip_d,
+                hw,
+                cfg.wander_shape_corner_ratio,
                 cfg.wander_shape_corner_n,
-                cfg.teardrop_arc_segments, 0.0, 1.0)
+                cfg.teardrop_arc_segments,
+                0.0,
+                1.0,
+            )
     # ---- 预计算：漫游行波参数 ----
-    wwaves = getattr(ctx, 'wander_waves', None)
+    wwaves = getattr(ctx, "wander_waves", None)
     wwave_amp = cfg.wander_wave_amp
     wfront_ang = 0.0
     if wwaves and wwave_amp > 0.1:
-        wdx = float(getattr(ctx, 'wander_dir_x', 0.0) or 0.0)
-        wdy = float(getattr(ctx, 'wander_dir_y', 0.0) or 0.0)
+        wdx = float(getattr(ctx, "wander_dir_x", 0.0) or 0.0)
+        wdy = float(getattr(ctx, "wander_dir_y", 0.0) or 0.0)
         if math.hypot(wdx, wdy) > 1e-6:
             wfront_ang = math.atan2(wdy, wdx)
         else:
             wwaves = None
     # ---- 预计算：忙碌边缘行波（等待指示，缺省关闭，getattr 兜底）----
-    busy_strength = float(getattr(ctx, 'busy_wave_strength', 0.0) or 0.0)
-    busy_phase = float(getattr(ctx, 'busy_wave_phase', 0.0) or 0.0)
+    busy_strength = float(getattr(ctx, "busy_wave_strength", 0.0) or 0.0)
+    busy_phase = float(getattr(ctx, "busy_wave_phase", 0.0) or 0.0)
     # ===== ① 基底圆 + 径向混合 =====
     base_pts = []
     for i in range(n):
@@ -173,8 +194,7 @@ def build_combined_body_path(ctx: "SlimeBall") -> QPainterPath:
         r = _deform_wander_shape(a, r, cx, cy, wgeo, wshape)
         x = cx + math.cos(a) * r
         y = cy + math.sin(a) * r
-        x, y = _deform_menu_morph(x, y, a, morph, rr_cx, rr_cy,
-                                   rr_hw, rr_hh, rr_s, rr_n, cfg)
+        x, y = _deform_menu_morph(x, y, a, morph, rr_cx, rr_cy, rr_hw, rr_hh, rr_s, rr_n, cfg)
         x, y = _deform_poly(x, y, a, cx, cy, poly_morph, p_angs, p_rads)
         base_pts.append((x, y))
     # ===== ② 笛卡尔变换 =====
@@ -183,7 +203,7 @@ def build_combined_body_path(ctx: "SlimeBall") -> QPainterPath:
     # ===== ③ 布尔并集（圆 ∪ 触手梯形 ∪ 附加形状） =====
     base_path = smooth_path(base_pts)
     addon_paths = []
-    for tc in (getattr(ctx, 'tentacles', None) or ()):
+    for tc in getattr(ctx, "tentacles", None) or ():
         tp = prim_tentacle_path(ctx, tc)
         if tp is not None:
             addon_paths.append(tp)
@@ -203,10 +223,8 @@ def build_combined_body_path(ctx: "SlimeBall") -> QPainterPath:
         ca, sa = math.cos(a), math.sin(a)
         x, y = cx + ca * r, cy + sa * r
         x, y = _deform_membrane(x, y, a, ca, sa, ctx, cfg)
-        x, y = _deform_wander_waves(x, y, a, ca, sa, wwaves,
-                                     wfront_ang, wwave_amp, cfg)
-        x, y = _deform_busy_wave(x, y, a, ca, sa, busy_strength,
-                                 busy_phase, cfg)
+        x, y = _deform_wander_waves(x, y, a, ca, sa, wwaves, wfront_ang, wwave_amp, cfg)
+        x, y = _deform_busy_wave(x, y, a, ca, sa, busy_strength, busy_phase, cfg)
         final_pts.append((x, y))
     # ===== ⑥ 输出 =====
     return smooth_path(final_pts)

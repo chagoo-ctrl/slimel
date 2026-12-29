@@ -11,24 +11,26 @@
 菜单刷新经 ``ctx.request_script_menu_refresh``（Qt 信号在主窗口），本模块
 不持有 QObject 信号、不长期持有 ctx。
 """
+
 from __future__ import annotations
 
 import logging
 import math
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, List, Optional, Set, Tuple
 
 from PySide6.QtCore import QTimer
 
-from .boot import (STATUS_DISABLED, STATUS_ENABLED, STATUS_STALE,
-                   SystemBootManager)
+from .boot import STATUS_DISABLED, STATUS_ENABLED, STATUS_STALE, SystemBootManager
 from .menu import build_menu as build_autostart_menu
 from .menu import build_script_menu as build_autostart_script_menu
 from .state import AutostartStateStore
 
 if TYPE_CHECKING:  # 运行时不导入，避免与组合根形成环
     from slime_ball import SlimeBall
+
     from ..config import SlimeConfig
 
 logger = logging.getLogger(__name__)
@@ -36,18 +38,19 @@ logger = logging.getLogger(__name__)
 # 单个脚本的延迟上限：与全局配置 0~60 秒保持一致，防止 int/QTimer 溢出
 MAX_DELAY_SECONDS = 60.0
 
+# 退出收尾的 stop 钩子总预算（秒）：超时未结束的脚本记 warning 后继续退出，
+# 不允许单个卡死钩子把窗口关闭拖垮（AUD2-13）。
+STOP_BUDGET_SECONDS = 5.0
+
 
 class AutostartHost:
     """自启动注册表的运行期宿主：延迟拉起、手动启停、退出收尾。"""
 
-    def __init__(self, cfg: "SlimeConfig", config_dir: Path | str,
-                 boot: SystemBootManager | None = None) -> None:
+    def __init__(self, cfg: "SlimeConfig", config_dir: Path | str, boot: SystemBootManager | None = None) -> None:
         self.cfg: "SlimeConfig" = cfg
-        self.state: AutostartStateStore = AutostartStateStore(
-            Path(config_dir) / "_autostart.json")
+        self.state: AutostartStateStore = AutostartStateStore(Path(config_dir) / "_autostart.json")
         # 主程序本体的系统级开机启动（Windows 登录项，与脚本勾选状态无关）
-        self.boot: SystemBootManager = (
-            boot if boot is not None else SystemBootManager())
+        self.boot: SystemBootManager = boot if boot is not None else SystemBootManager()
         # 本次进程内由自启动拉起的脚本（不持久化；手动启停不混入）
         self._started: Set[str] = set()
         self._started_lock = threading.RLock()
@@ -67,8 +70,7 @@ class AutostartHost:
     # ------------------------------------------------------------------
     # 启动调度
     # ------------------------------------------------------------------
-    def schedule_startup(self, ctx: "SlimeBall", *,
-                         skip_no_stop: bool = False) -> None:
+    def schedule_startup(self, ctx: "SlimeBall", *, skip_no_stop: bool = False) -> None:
         """主窗口构造完成后调用：按脚本声明/全局延迟排队拉起。
 
         每个脚本一个可取消的 ``QTimer``，互不阻塞；到点后仍在 __init__ 之后
@@ -85,16 +87,12 @@ class AutostartHost:
                 continue
             if not self.state.is_enabled(sid, bool(item.get("default_enabled"))):
                 continue
-            if (skip_no_stop and item.get("start_kind")
-                    and not item.get("stop_kind")):
-                logger.warning(
-                    "[autostart] 刷新后跳过 %s：声明了启动但没有停止入口，"
-                    "旧服务可能仍在运行", sid)
+            if skip_no_stop and item.get("start_kind") and not item.get("stop_kind"):
+                logger.warning("[autostart] 刷新后跳过 %s：声明了启动但没有停止入口，旧服务可能仍在运行", sid)
                 continue
             delay_ms = int(self._delay_seconds(item) * 1000)
             self._schedule_timer(ctx, sid, delay_ms)
-            logger.info("[autostart] 已排队：%s（延迟 %.1fs）", sid,
-                        delay_ms / 1000)
+            logger.info("[autostart] 已排队：%s（延迟 %.1fs）", sid, delay_ms / 1000)
 
     def _delay_seconds(self, item: dict) -> float:
         """脚本级延迟钳位到 0~60 秒，非法值回退全局配置。"""
@@ -114,16 +112,14 @@ class AutostartHost:
                 delay_s = 2.0
         return min(MAX_DELAY_SECONDS, max(0.0, delay_s))
 
-    def _schedule_timer(self, ctx: "SlimeBall", script_id: str,
-                        delay_ms: int) -> None:
+    def _schedule_timer(self, ctx: "SlimeBall", script_id: str, delay_ms: int) -> None:
         """创建/替换某脚本的单次定时器；同脚本重复排队时旧定时器被取消。"""
         if self._closing:
             return
         self._cancel_timer(script_id)
         timer = QTimer()
         timer.setSingleShot(True)
-        timer.timeout.connect(
-            lambda s=script_id: self._on_timer(ctx, s))
+        timer.timeout.connect(lambda s=script_id: self._on_timer(ctx, s))
         self._timers[script_id] = timer
         timer.start(max(0, int(delay_ms)))
 
@@ -138,8 +134,7 @@ class AutostartHost:
         if item is None or item.get("broken") or item.get("error"):
             logger.warning("[autostart] 跳过 %s：脚本已不可用", script_id)
             return
-        if not self.state.is_enabled(
-                script_id, bool(item.get("default_enabled"))):
+        if not self.state.is_enabled(script_id, bool(item.get("default_enabled"))):
             logger.info("[autostart] 跳过 %s：延迟期间已被取消勾选", script_id)
             return
         self._start(ctx, script_id)
@@ -175,8 +170,7 @@ class AutostartHost:
         else:
             ok = False
         if not ok:
-            logger.warning("[boot] 开机启动切换失败（%s）：%s",
-                           status, self.boot.last_error or "未说明")
+            logger.warning("[boot] 开机启动切换失败（%s）：%s", status, self.boot.last_error or "未说明")
         self._refresh(ctx)
         return True
 
@@ -202,15 +196,14 @@ class AutostartHost:
         item = self._item(ctx, script_id)
         if item is None or item.get("broken") or item.get("error"):
             return True
-        enabled = not self.state.is_enabled(
-            script_id, bool(item.get("default_enabled")))
+        enabled = not self.state.is_enabled(script_id, bool(item.get("default_enabled")))
         self.state.set_enabled(script_id, enabled)
         self.state.save()
         if enabled:
-            self._cancel_timer(script_id)   # 立即启动，取消尚未到点的旧计划
+            self._cancel_timer(script_id)  # 立即启动，取消尚未到点的旧计划
             self._start(ctx, script_id)
         else:
-            self._cancel_timer(script_id)   # 延迟窗口内取消，不能再拉起
+            self._cancel_timer(script_id)  # 延迟窗口内取消，不能再拉起
             self._stop(ctx, script_id)
         self._refresh(ctx)
         return True
@@ -229,15 +222,13 @@ class AutostartHost:
         self._refresh(ctx)
         return True
 
-    def run_script_action(self, ctx: "SlimeBall", script_id: str,
-                          action_id: str) -> bool:
+    def run_script_action(self, ctx: "SlimeBall", script_id: str, action_id: str) -> bool:
         """执行脚本自定义自启菜单动作（后台线程池，防重入由引擎负责）。"""
         ctx.script_mgr.invoke_autostart_action(script_id, action_id, ctx)
         self._refresh(ctx)
         return True
 
-    def note_external_action(self, ctx: "SlimeBall", script_id: str,
-                             action_id: str) -> None:
+    def note_external_action(self, ctx: "SlimeBall", script_id: str, action_id: str) -> None:
         """脚本任务页手动执行 stop_action 时，同步清掉自启记账。"""
         item = self._item(ctx, script_id)
         if item is None:
@@ -252,8 +243,7 @@ class AutostartHost:
         """构建「设置 → 开机自启动」子页面条目（纯数据，绘制归菜单内核）。"""
         return build_autostart_menu(self, ctx)
 
-    def build_script_menu(self, ctx: "SlimeBall", script_id: str
-                          ) -> List[Tuple[str, object]]:
+    def build_script_menu(self, ctx: "SlimeBall", script_id: str) -> List[Tuple[str, object]]:
         """构建某脚本的自定义自启菜单子页。"""
         return build_autostart_script_menu(self, ctx, script_id)
 
@@ -272,8 +262,7 @@ class AutostartHost:
     # ------------------------------------------------------------------
     # 脚本重载后的重新排队
     # ------------------------------------------------------------------
-    def reset_after_reload(self, ctx: "SlimeBall",
-                           script_id: Optional[str] = None) -> None:
+    def reset_after_reload(self, ctx: "SlimeBall", script_id: Optional[str] = None) -> None:
         """脚本被重载后同步内存态：全量刷新时重排所有勾选项，单脚本时只重排它。
 
         引擎在 ``unload_script`` 时已调用停止入口，因此这里的 ``_started``
@@ -304,8 +293,7 @@ class AutostartHost:
         if not self.state.is_enabled(script_id, bool(item.get("default_enabled"))):
             return
         if item.get("start_kind") and not item.get("stop_kind"):
-            logger.warning(
-                "[autostart] 刷新后不自动重启 %s：没有停止入口", script_id)
+            logger.warning("[autostart] 刷新后不自动重启 %s：没有停止入口", script_id)
             return
         self._schedule_timer(ctx, script_id, 0)
 
@@ -327,8 +315,7 @@ class AutostartHost:
 
         def done(ok: bool) -> None:
             # 完成回调在动作线程执行；只改集合，菜单刷新走 Qt 信号回主线程。
-            if epoch != (self._state_epoch,
-                         self._script_epochs.get(script_id, 0)):
+            if epoch != (self._state_epoch, self._script_epochs.get(script_id, 0)):
                 return
             with self._started_lock:
                 self._starting.discard(script_id)
@@ -346,8 +333,7 @@ class AutostartHost:
             self._starting.add(script_id)
             self._started.add(script_id)
         try:
-            accepted = ctx.script_mgr.invoke_autostart(
-                script_id, ctx, "start", on_done=done)
+            accepted = ctx.script_mgr.invoke_autostart(script_id, ctx, "start", on_done=done)
         except Exception:  # noqa: BLE001 - 脚本引擎异常不能炸菜单
             with self._started_lock:
                 self._starting.discard(script_id)
@@ -382,8 +368,7 @@ class AutostartHost:
         epoch = (self._state_epoch, self._script_epochs.get(script_id, 0))
 
         def done(ok: bool) -> None:
-            if epoch != (self._state_epoch,
-                         self._script_epochs.get(script_id, 0)):
+            if epoch != (self._state_epoch, self._script_epochs.get(script_id, 0)):
                 return
             with self._started_lock:
                 if ok:
@@ -394,8 +379,7 @@ class AutostartHost:
             self._refresh(ctx)
 
         try:
-            accepted = ctx.script_mgr.invoke_autostart(
-                script_id, ctx, "stop", on_done=done)
+            accepted = ctx.script_mgr.invoke_autostart(script_id, ctx, "stop", on_done=done)
         except Exception:  # noqa: BLE001 - 停止提交异常不能炸菜单
             logger.exception("[autostart] 提交停止 %s 失败", script_id)
             return
@@ -408,10 +392,13 @@ class AutostartHost:
     # ------------------------------------------------------------------
     # 退出收尾
     # ------------------------------------------------------------------
-    def shutdown(self, ctx: "SlimeBall") -> None:
-        """退出前停掉由自启动拉起的服务（钩子/动作同步执行，最多阻塞数秒）。
+    def shutdown(self, ctx: "SlimeBall", budget: float = STOP_BUDGET_SECONDS) -> None:
+        """退出前停掉由自启动拉起的服务（AUD2-13：后台线程 + 总超时预算）。
 
         只处理 hook/action 停止入口；没有停止能力的脚本随进程结束。
+        每个钩子放到独立 daemon 线程并发启动，统一 ``deadline = monotonic()+budget``，
+        逐个 join 剩余时间；超时未结束的记 warning（含 script_id）后继续退出，
+        不抛异常、不无限阻塞。保留原位置参数调用：``shutdown(ctx)``。
         """
         self._state_epoch += 1
         self._closing = True
@@ -423,15 +410,39 @@ class AutostartHost:
             self._pending_stops.clear()
         if not self.cfg.autostart_stop_on_exit:
             return
+
+        eligible: list[str] = []
         for script_id in started:
             item = self._item(ctx, script_id)
             if item is None or item.get("stop_kind") not in ("hook", "action"):
                 continue
+            eligible.append(script_id)
+        if not eligible:
+            return
+
+        deadline = time.monotonic() + max(0.0, float(budget))
+        threads: list[tuple[str, threading.Thread]] = []
+
+        def _run_stop(script_id: str) -> None:
             try:
                 ctx.script_mgr.run_autostart_blocking(script_id, ctx, "stop")
                 logger.info("[autostart] 退出时已停止：%s", script_id)
             except Exception:  # noqa: BLE001 - 退出链路不允许再抛
                 logger.exception("[autostart] 退出停止 %s 失败", script_id)
+
+        for script_id in eligible:
+            thread = threading.Thread(target=_run_stop, args=(script_id,), daemon=True, name=f"slime-stop-{script_id}")
+            thread.start()
+            threads.append((script_id, thread))
+
+        for script_id, thread in threads:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning("[autostart] 退出停止 %s 超时（预算已用尽），继续退出", script_id)
+                continue
+            thread.join(remaining)
+            if thread.is_alive():
+                logger.warning("[autostart] 退出停止 %s 超时（%.1fs 预算内未完成），继续退出", script_id, budget)
 
     # ------------------------------------------------------------------
     # 内部

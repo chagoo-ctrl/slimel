@@ -7,6 +7,7 @@ demo / 脚本 / 未来控制器都可直写 ``ctx.expression``，本模块只在
 未来加「状态联动表情 / 过渡动画」只改本文件与 render/layers/face.py，
 这是表情的唯一挂点（见 docs/BEHAVIOR_GUIDE.md）。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

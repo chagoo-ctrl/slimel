@@ -2,6 +2,7 @@
 
 辉光沿 body path 形状发光：边缘表逐像素渐变，任意形状边缘强度一致。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -9,8 +10,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPainter
 
-from ...states import FLY, FALL
 from ...behavior.body.path import build_body_path
+from ...states import FALL, FLY
 from ..gradient import shape_gradient
 
 if TYPE_CHECKING:
@@ -35,10 +36,10 @@ class GlowLayer:
         elif ctx.state == FALL:
             boost += int(ctx.squash * cfg.glow_fall_boost_mul)
         path = build_body_path(ctx)
-        qimg, x0, y0, w, h = shape_gradient(ctx, path, cfg.glow_stops, boost)
+        qimg, x0, y0, w, h = shape_gradient(ctx, path, cfg.glow_stops, boost)  # type: ignore[arg-type]  # 动态类型（Qt/numpy 多态）
         if qimg is None:
             return
-        p.setPen(Qt.NoPen)
+        p.setPen(Qt.PenStyle.NoPen)
         p.save()
         p.setClipPath(path)
         p.drawImage(x0, y0, qimg)

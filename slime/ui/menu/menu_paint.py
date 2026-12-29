@@ -16,6 +16,7 @@ C3 定几何、C4 定状态机；本模块是最后一块：把「每行的伪�
 Layer0：只依赖 PySide6.QtCore/QtGui、更底层的 slime.gfx 与同包零 Qt 内核，
 禁止 QtWidgets、不依赖任何业务模块。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
@@ -54,8 +55,7 @@ def resolve_menu_styles(
     """纯数据：为每一行求一份独立的满额样式表（结果互不共享、不污染级联表）。"""
     styles: List[Dict[str, object]] = []
     for i in range(row_count):
-        styles.append(compute_style(
-            KIND_ITEM, row_pseudo(i, hover_index), cascade=cascade))
+        styles.append(compute_style(KIND_ITEM, row_pseudo(i, hover_index), cascade=cascade))
     return styles
 
 
@@ -64,20 +64,18 @@ def shared_effects(normal: "StyleMap", open_amount: float) -> SharedEffects:
     stroke_pen = None
     if normal["stroke_enabled"]:
         stroke_pen = rounded_pen(
-            normal["stroke_color"], normal["stroke_width"],
-            int(normal["stroke_alpha"] * open_amount))
+            normal["stroke_color"], normal["stroke_width"], int(normal["stroke_alpha"] * open_amount)
+        )
     shadow_color = None
     shadow_offset: Tuple[float, float] = (0.0, 0.0)
     if normal["shadow_enabled"]:
-        shadow_color = with_alpha(
-            normal["shadow_color"], int(normal["shadow_alpha"] * open_amount))
+        shadow_color = with_alpha(normal["shadow_color"], int(normal["shadow_alpha"] * open_amount))
         off = float(normal["shadow_offset"])
         shadow_offset = (off, off)
     return stroke_pen, shadow_color, shadow_offset
 
 
-def _paint_glyph(painter: QPainter, name: Optional[str],
-                 x: float, y: float, size: float, color) -> None:
+def _paint_glyph(painter: QPainter, name: Optional[str], x: float, y: float, size: float, color) -> None:
     """在屏幕坐标矩形 (x,y,size,size) 内画一个具名图元（C8）。
 
     开放折线图元（arrow/chevron/check）用与文字同色的圆角笔 stroke；闭合图元
@@ -117,8 +115,8 @@ def paint_menu_text(
     if open_amount <= draw_min_open:
         return
     painter.save()
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setRenderHint(QPainter.TextAntialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
     # 共享描边/投影取 normal 基线（hover 只覆盖文字颜色与 alpha）
     normal = compute_style(KIND_ITEM, PseudoState.NORMAL, cascade=cascade)
     stroke_pen, shadow_color, shadow_offset = shared_effects(normal, open_amount)
@@ -135,23 +133,22 @@ def paint_menu_text(
         slot = lattice.label_slot(i, S, lead_w, trail_w)
         rect = QRectF(slot.x0 * S, slot.y0 * S, slot.width * S, slot.height * S)
         style = styles[i]
-        text_color = with_alpha(
-            style["text_color"], int(style["text_alpha"] * open_amount))
+        text_color = with_alpha(style["text_color"], int(style["text_alpha"] * open_amount))
         path = centered_text_path(node.label, font, fm, rect)
         # gfx 三件套：投影 → 描边 → 填充
         paint_text_triplet(
-            painter, path, text_color,
+            painter,
+            path,
+            text_color,
             stroke_pen=stroke_pen,
-            shadow_color=shadow_color,
-            shadow_offset=shadow_offset)
+            shadow_color=shadow_color,  # type: ignore[arg-type]  # 动态类型（Qt/numpy 多态）
+            shadow_offset=shadow_offset,
+        )
         if icon_theme is not None:
             # 图元贴整行外边缘、与行垂直居中（槽宽=图元+内间距，文字槽已让位）
             whole = lattice.row_rect(i)
             row_cy = (whole.y0 + lattice.item_h / 2.0) * S
             gsize = icon_theme.glyph_size_screen
-            _paint_glyph(painter, lead_name,
-                         whole.x0 * S, row_cy - gsize / 2.0, gsize, text_color)
-            _paint_glyph(painter, trail_name,
-                         whole.x1 * S - gsize, row_cy - gsize / 2.0,
-                         gsize, text_color)
+            _paint_glyph(painter, lead_name, whole.x0 * S, row_cy - gsize / 2.0, gsize, text_color)
+            _paint_glyph(painter, trail_name, whole.x1 * S - gsize, row_cy - gsize / 2.0, gsize, text_color)
     painter.restore()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slimel"
-version = "0.1.34"
+version = "0.2.2"
 description = "像素风天蓝色发光水球悬浮球 — PySide6 透明置顶桌面宠物"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -33,7 +33,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "mypy>=1.8",
+    "ruff>=0.4",
+]
 
 [project.scripts]
 slimel = "slime_ball:main"
@@ -64,5 +69,88 @@ include = ["slime*", "updater*"]
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["test_architecture.py", "test_gfx.py", "test_capture.py", "test_ui_config.py", "test_ui_style.py", "test_ui_box.py", "test_ui_menu_model.py", "test_ui_menu_ports.py", "test_ui_menu_controller.py", "test_ui_menu_paint.py", "test_ui_menu_icons.py", "test_overlay_host.py", "test_script_system.py", "test_script_host.py", "test_input_router.py", "test_wander.py", "test_smoke.py", "test_expression.py", "test_autostart.py", "test_bootstart.py", "test_update_manifest.py", "test_update_engine.py", "test_update_encrypted.py", "test_refract_switch.py", "test_config_persist.py", "test_runtime_control.py"]
+testpaths = [
+    "test_architecture.py",
+    "test_gfx.py",
+    "test_capture.py",
+    "test_ui_config.py",
+    "test_ui_style.py",
+    "test_ui_box.py",
+    "test_ui_menu_model.py",
+    "test_ui_menu_ports.py",
+    "test_ui_menu_controller.py",
+    "test_ui_menu_paint.py",
+    "test_ui_menu_icons.py",
+    "test_overlay_host.py",
+    "test_script_system.py",
+    "test_script_host.py",
+    "test_input_router.py",
+    "test_wander.py",
+    "test_smoke.py",
+    "test_expression.py",
+    "test_autostart.py",
+    "test_bootstart.py",
+    "test_update_manifest.py",
+    "test_update_engine.py",
+    "test_update_encrypted.py",
+    "test_refract_switch.py",
+    "test_config_persist.py",
+    "test_runtime_control.py",
+    "test_message_hub.py",
+    "test_lens_cache.py",
+    "test_lens_distort.py",
+    "test_cursor_mirror.py",
+    "test_update_ua.py",
+    "test_form_controller_concurrency.py",
+    "test_shutdown.py",
+    "test_script_trust.py",
+    "test_logging_setup.py",
+    "test_capture_logic.py",
+    "test_compositor_buffer.py",
+    "test_message_hub_limits.py",
+    "test_runtime_hardening.py",
+    "test_thread_guard.py",
+    "test_script_lifecycle.py",
+    "test_update_service_busy.py",
+    "test_autostart_shutdown.py",
+    "test_version_consistency.py",
+    "test_update_backup_service.py",
+]
 python_files = ["test_*.py", "*_smoke.py"]
+
+[tool.coverage.run]
+source = ["slime"]
+omit = ["slime/script/scripts/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = [
+    "E501",  # 项目风格允许长行（中文注释 + 长表达式）
+    "E731",  # 项目惯用 lambda 默认参绑定循环变量（菜单回调）
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 脚本式测试/工具的 Qt offscreen 惯用法（须在 import Qt 前设 QT_QPA_PLATFORM）
+"test_*.py" = ["E401", "E402", "E702", "E712", "E741", "I001"]
+"tools/*.py" = ["E402", "I001"]
+"profile_frames.py" = ["E402"]
+"conftest.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = false
+no_implicit_optional = true

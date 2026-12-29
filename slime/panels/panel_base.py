@@ -9,6 +9,7 @@ SlimeMenu 与 FormView 的 display_size 读取、屏幕边缘避让、形状中�
 target_size(ctx)；本基类实现 :class:`PanelProtocol` 的共享几何部分。
 Layer0：只依赖 typing。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Tuple

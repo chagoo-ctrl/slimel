@@ -10,7 +10,9 @@
 - glyphs：注册表完整、每个图元非空且包围盒不越界、迷你史莱姆可参数化。
 运行：python test_gfx.py ；或 pytest test_gfx.py -v
 """
+
 import os
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import math
@@ -18,23 +20,32 @@ from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter, QFont, QFontMetrics
 
-_APP = QApplication([])  # QFontMetrics/QFontDatabase 需要 QGuiApplication
+_APP = QApplication.instance() or QApplication([])  # QFontMetrics/QFontDatabase 需要 QGuiApplication
 
 from slime.gfx import (
-    prim_circle_path, prim_rect_path, rounded_rect_path,
-    regular_polygon_path, triangle_path, squircle_path, polygon_path,
-    smooth_path, aligned_text_path, centered_text_path,
-    with_alpha, rounded_pen, paint_text_triplet,
-    GLYPHS, build_glyph, glyph_slime,
+    prim_circle_path,
+    prim_rect_path,
+    rounded_rect_path,
+    regular_polygon_path,
+    triangle_path,
+    squircle_path,
+    polygon_path,
+    smooth_path,
+    aligned_text_path,
+    centered_text_path,
+    with_alpha,
+    rounded_pen,
+    paint_text_triplet,
+    GLYPHS,
+    build_glyph,
+    glyph_slime,
 )
 
 errors = []
 
 
 def check(name, cond):
-    print(f"  {'OK' if cond else 'FAIL'}  {name}")
-    if not cond:
-        errors.append(name)
+    assert cond, name
 
 
 # ---------------- 路径原语 ----------------
@@ -43,8 +54,7 @@ def test_prim_circle_closed():
     check("circle 非空", not p.isEmpty())
     check("circle 闭合", p.elementCount() == 33)  # 1 moveTo + 32 lineTo（首尾重合不另加 closeTo）
     br = p.boundingRect()
-    check("circle 包围盒居中", abs(br.center().x() - 50) < 1e-6
-          and abs(br.center().y() - 60) < 1e-6)
+    check("circle 包围盒居中", abs(br.center().x() - 50) < 1e-6 and abs(br.center().y() - 60) < 1e-6)
     check("circle 半径≈10", abs(br.width() - 20) < 0.2 and abs(br.height() - 20) < 0.2)
 
 
@@ -54,21 +64,21 @@ def test_prim_rect_and_rotation():
     check("rect 半宽半高", abs(br.width() - 20) < 1e-6 and abs(br.height() - 10) < 1e-6)
     p90 = prim_rect_path(0, 0, 10, 5, angle=math.pi / 2)
     br90 = p90.boundingRect()
-    check("rect 旋转90° 宽高互换", abs(br90.width() - 10) < 1e-6
-          and abs(br90.height() - 20) < 1e-6)
+    check("rect 旋转90° 宽高互换", abs(br90.width() - 10) < 1e-6 and abs(br90.height() - 20) < 1e-6)
 
 
 def test_rounded_rect_within_bounds():
     p = rounded_rect_path(0, 0, 20, 12, 4)
     br = p.boundingRect()
-    check("rounded_rect 不越界", br.left() >= -20 - 1e-6 and br.right() <= 20 + 1e-6
-          and br.top() >= -12 - 1e-6 and br.bottom() <= 12 + 1e-6)
+    check(
+        "rounded_rect 不越界",
+        br.left() >= -20 - 1e-6 and br.right() <= 20 + 1e-6 and br.top() >= -12 - 1e-6 and br.bottom() <= 12 + 1e-6,
+    )
     check("rounded_rect 非空", p.elementCount() > 8)
     # radius 钳制：超过半高时不崩、不越界
     p2 = rounded_rect_path(0, 0, 20, 12, 999)
     br2 = p2.boundingRect()
-    check("rounded_rect 大圆角钳制", br2.left() >= -20 - 1e-6
-          and br2.bottom() <= 12 + 1e-6)
+    check("rounded_rect 大圆角钳制", br2.left() >= -20 - 1e-6 and br2.bottom() <= 12 + 1e-6)
 
 
 def test_regular_polygon_and_triangle():
@@ -139,25 +149,32 @@ def test_paint_triplet_renders():
     p = QPainter(img)
     path = prim_circle_path(20, 20, 10)
     paint_text_triplet(
-        p, path, QColor(255, 255, 255, 255),
+        p,
+        path,
+        QColor(255, 255, 255, 255),
         stroke_pen=rounded_pen((0, 0, 0), 1.0, 128),
-        shadow_color=QColor(0, 0, 0, 80), shadow_offset=(1.0, 1.0))
+        shadow_color=QColor(0, 0, 0, 80),
+        shadow_offset=(1.0, 1.0),
+    )
     p.end()
     check("三件套渲染后有像素", not img.isNull())
 
 
 # ---------------- glyphs ----------------
 def test_glyph_registry_and_bounds():
-    expected = {"disc", "ring", "squircle", "check", "chevron_right",
-                "arrow_left", "toggle_dot", "slime"}
+    expected = {"disc", "ring", "squircle", "check", "chevron_right", "arrow_left", "toggle_dot", "slime"}
     check("注册表含全部图元", expected.issubset(set(GLYPHS)))
     for rect in (QRectF(0, 0, 20, 20), QRectF(0, 0, 40, 20)):
         for name in sorted(GLYPHS):
             p = build_glyph(name, rect)
             check(f"{name} 非空", not p.isEmpty())
             br = p.boundingRect()
-            ok = (br.left() >= rect.left() - 1e-3 and br.right() <= rect.right() + 1e-3
-                  and br.top() >= rect.top() - 1e-3 and br.bottom() <= rect.bottom() + 1e-3)
+            ok = (
+                br.left() >= rect.left() - 1e-3
+                and br.right() <= rect.right() + 1e-3
+                and br.top() >= rect.top() - 1e-3
+                and br.bottom() <= rect.bottom() + 1e-3
+            )
             check(f"{name} 包围盒落在 {rect.width():.0f}x{rect.height():.0f}", ok)
 
 
@@ -171,11 +188,12 @@ def test_glyph_unknown_and_slime_param():
     flat = glyph_slime(QRectF(0, 0, 20, 20), plumpness=0.0)
     bump = glyph_slime(QRectF(0, 0, 20, 20), plumpness=0.6)
     # 归一化保证凸起峰值都顶到矩形上沿；饱满度越大，圆身基底越内缩（底边越高、越窄）
-    check("slime 凸起增大则圆身内缩",
-          bump.boundingRect().bottom() < flat.boundingRect().bottom()
-          and bump.boundingRect().width() < flat.boundingRect().width())
-    check("slime 凸起峰值都贴上沿",
-          abs(bump.boundingRect().top() - flat.boundingRect().top()) < 1e-6)
+    check(
+        "slime 凸起增大则圆身内缩",
+        bump.boundingRect().bottom() < flat.boundingRect().bottom()
+        and bump.boundingRect().width() < flat.boundingRect().width(),
+    )
+    check("slime 凸起峰值都贴上沿", abs(bump.boundingRect().top() - flat.boundingRect().top()) < 1e-6)
 
 
 ALL_TESTS = [

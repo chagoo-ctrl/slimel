@@ -15,9 +15,10 @@
 
 空闲区间用 ``[{"start": int, "end": int}, ...]`` 表示，``end`` 为闭区间端点。
 """
+
 import json
 import logging
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -31,6 +32,7 @@ class IDAllocationError(RuntimeError):
 @dataclass
 class Allocation:
     """单个脚本的编号段分配记录。"""
+
     base_id: int
     slot_size: int
     allocated_at: str = ""
@@ -50,8 +52,8 @@ class SettingIDAllocator:
             self.MAX_ID = max_id
         if default_slot is not None:
             self.DEFAULT_SLOT = default_slot
-        self.allocations = {}    # script_id -> Allocation
-        self.free_ranges = []    # [{"start": int, "end": int}]
+        self.allocations = {}  # script_id -> Allocation
+        self.free_ranges = []  # [{"start": int, "end": int}]
         self._load()
 
     # ==================== 分配 ====================
@@ -72,7 +74,10 @@ class SettingIDAllocator:
             if existing.slot_size != slot_size:
                 logger.warning(
                     "[script:%s] 声明槽位 %d 与已分配槽位 %d 不一致，沿用已分配槽位",
-                    script_id, slot_size, existing.slot_size)
+                    script_id,
+                    slot_size,
+                    existing.slot_size,
+                )
             return existing.base_id
 
         for idx, fr in enumerate(self.free_ranges):
@@ -84,16 +89,15 @@ class SettingIDAllocator:
                 else:
                     fr["start"] += slot_size
                 self.allocations[script_id] = Allocation(
-                    base_id=base_id, slot_size=slot_size,
-                    allocated_at=datetime.now().isoformat(timespec="seconds"))
+                    base_id=base_id, slot_size=slot_size, allocated_at=datetime.now().isoformat(timespec="seconds")
+                )
                 self._save()
-                logger.debug("分配编号段 %d~%d 给 %s",
-                             base_id, base_id + slot_size - 1, script_id)
+                logger.debug("分配编号段 %d~%d 给 %s", base_id, base_id + slot_size - 1, script_id)
                 return base_id
 
         raise IDAllocationError(
-            f"编号池空间不足，无法为脚本 {script_id!r} 分配 {slot_size} 个编号；"
-            f"当前空闲区间：{self.free_ranges}")
+            f"编号池空间不足，无法为脚本 {script_id!r} 分配 {slot_size} 个编号；当前空闲区间：{self.free_ranges}"
+        )
 
     def ensure_capacity(self, script_id, needed_size):
         """保证脚本拥有至少 ``needed_size`` 个连续槽位。
@@ -112,8 +116,7 @@ class SettingIDAllocator:
         if needed_size is None:
             needed_size = self.DEFAULT_SLOT
         if needed_size <= 0:
-            raise IDAllocationError(
-                f"槽位大小必须为正数，收到 {needed_size}")
+            raise IDAllocationError(f"槽位大小必须为正数，收到 {needed_size}")
         existing = self.allocations.get(script_id)
         if existing is None:
             return self.allocate(script_id, needed_size), False
@@ -121,16 +124,17 @@ class SettingIDAllocator:
         if needed_size <= old_size:
             # 只扩不缩：需求收缩时沿用原槽位
             if needed_size != old_size:
-                logger.debug(
-                    "[script:%s] 需求槽位 %d 小于已分配 %d，沿用原槽位",
-                    script_id, needed_size, old_size)
+                logger.debug("[script:%s] 需求槽位 %d 小于已分配 %d，沿用原槽位", script_id, needed_size, old_size)
             return old_base, False
         if self._expand_in_place(script_id, old_base, old_size, needed_size):
             return old_base, False
         # 原地扩展失败：回收旧段后整体搬迁（可能分回原段，此时视为未搬迁）
-        logger.warning("[script:%s] 槽位 %d 不足、后方无连续空间，"
-                       "尝试整体搬迁到可容纳 %d 槽的位置",
-                       script_id, old_size, needed_size)
+        logger.warning(
+            "[script:%s] 槽位 %d 不足、后方无连续空间，尝试整体搬迁到可容纳 %d 槽的位置",
+            script_id,
+            old_size,
+            needed_size,
+        )
         self.reclaim(script_id)
         new_base = self.allocate(script_id, needed_size)
         return new_base, new_base != old_base
@@ -139,27 +143,29 @@ class SettingIDAllocator:
         """尝试原地向高地址把槽位从 old_size 扩到 new_size，成功返回 True。"""
         want_start = base_id + old_size
         want_end = base_id + new_size - 1
-        if (base_id < self.MIN_ID or want_end > self.MAX_ID
-                or want_start > want_end):
+        if base_id < self.MIN_ID or want_end > self.MAX_ID or want_start > want_end:
             return False
         for idx, fr in enumerate(self.free_ranges):
             if fr["start"] <= want_start and fr["end"] >= want_end:
                 # 缺口 [want_start, want_end] 完整落在该空闲段内，切分剩余
                 leftovers = []
                 if fr["start"] < want_start:
-                    leftovers.append(
-                        {"start": fr["start"], "end": want_start - 1})
+                    leftovers.append({"start": fr["start"], "end": want_start - 1})
                 if want_end < fr["end"]:
-                    leftovers.append(
-                        {"start": want_end + 1, "end": fr["end"]})
-                self.free_ranges[idx:idx + 1] = leftovers
+                    leftovers.append({"start": want_end + 1, "end": fr["end"]})
+                self.free_ranges[idx : idx + 1] = leftovers
                 self.allocations[script_id] = Allocation(
-                    base_id=base_id, slot_size=new_size,
-                    allocated_at=datetime.now().isoformat(timespec="seconds"))
+                    base_id=base_id, slot_size=new_size, allocated_at=datetime.now().isoformat(timespec="seconds")
+                )
                 self._save()
-                logger.info("[script:%s] 槽位原地扩展 %d→%d（编号 %d~%d 不变）",
-                            script_id, old_size, new_size, base_id,
-                            base_id + new_size - 1)
+                logger.info(
+                    "[script:%s] 槽位原地扩展 %d→%d（编号 %d~%d 不变）",
+                    script_id,
+                    old_size,
+                    new_size,
+                    base_id,
+                    base_id + new_size - 1,
+                )
                 return True
         return False
 
@@ -189,8 +195,8 @@ class SettingIDAllocator:
 
         self.free_ranges = new_free
         self.allocations[script_id] = Allocation(
-            base_id=base_id, slot_size=slot_size,
-            allocated_at=datetime.now().isoformat(timespec="seconds"))
+            base_id=base_id, slot_size=slot_size, allocated_at=datetime.now().isoformat(timespec="seconds")
+        )
         return base_id
 
     # ==================== 回收 ====================
@@ -244,15 +250,13 @@ class SettingIDAllocator:
             if alloc.base_id < self.MIN_ID or end > self.MAX_ID:
                 errors.append(f"{sid} 编号段 {alloc.base_id}~{end} 越界")
         intervals = sorted(
-            ((a.base_id, a.base_id + a.slot_size - 1, sid)
-             for sid, a in self.allocations.items()),
-            key=lambda x: x[0])
+            ((a.base_id, a.base_id + a.slot_size - 1, sid) for sid, a in self.allocations.items()), key=lambda x: x[0]
+        )
         for i in range(1, len(intervals)):
             prev_end = intervals[i - 1][1]
             cur_start = intervals[i][0]
             if cur_start <= prev_end:
-                errors.append(
-                    f"编号段重叠：{intervals[i - 1][2]} 与 {intervals[i][2]}")
+                errors.append(f"编号段重叠：{intervals[i - 1][2]} 与 {intervals[i][2]}")
         return errors
 
     def rebuild(self, active_script_ids, slot_sizes=None):
@@ -303,24 +307,17 @@ class SettingIDAllocator:
             rng = data.get("range", {})
             self.MIN_ID = int(rng.get("min", self.MIN_ID))
             self.MAX_ID = int(rng.get("max", self.MAX_ID))
-            self.allocations = {
-                sid: Allocation(**info)
-                for sid, info in data.get("allocations", {}).items()
-            }
+            self.allocations = {sid: Allocation(**info) for sid, info in data.get("allocations", {}).items()}
             free = data.get("free_ranges")
             if free:
-                self.free_ranges = [
-                    {"start": int(r["start"]), "end": int(r["end"])}
-                    for r in free
-                ]
+                self.free_ranges = [{"start": int(r["start"]), "end": int(r["end"])} for r in free]
                 self._merge_free_ranges()
             else:
                 self.free_ranges = [{"start": self.MIN_ID, "end": self.MAX_ID}]
 
             errors = self.validate()
             if errors:
-                logger.error("编号分配状态校验失败：%s；重置为全空闲，"
-                             "等待 manager 以活跃脚本重建", errors)
+                logger.error("编号分配状态校验失败：%s；重置为全空闲，等待 manager 以活跃脚本重建", errors)
                 self.allocations = {}
                 self.free_ranges = [{"start": self.MIN_ID, "end": self.MAX_ID}]
         except Exception as exc:
@@ -334,12 +331,9 @@ class SettingIDAllocator:
         data = {
             "range": {"min": self.MIN_ID, "max": self.MAX_ID},
             "default_slot_size": self.DEFAULT_SLOT,
-            "allocations": {
-                sid: asdict(alloc) for sid, alloc in self.allocations.items()
-            },
+            "allocations": {sid: asdict(alloc) for sid, alloc in self.allocations.items()},
             "free_ranges": self.free_ranges,
         }
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                       encoding="utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.state_file)

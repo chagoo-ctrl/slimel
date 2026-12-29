@@ -8,8 +8,9 @@
 
 本子包为 Layer0（只依赖 typing / states 等更低层），不 import slime_ball。
 """
-from .panel_protocol import PanelProtocol
-from .panel_base import PanelBase
+
 from .form_controller import FormController, ScriptTableDialog
+from .panel_base import PanelBase
+from .panel_protocol import PanelProtocol
 
 __all__ = ["PanelProtocol", "PanelBase", "FormController", "ScriptTableDialog"]

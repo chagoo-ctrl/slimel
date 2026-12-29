@@ -1,4 +1,5 @@
 """QColor 与可序列化元组互转（config 子包，阶段五自原 config.py 拆出）。"""
+
 from __future__ import annotations
 
 from typing import Sequence, Tuple

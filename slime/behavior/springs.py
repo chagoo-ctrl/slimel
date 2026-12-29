@@ -4,11 +4,12 @@
 之前调用：把当前量向目标量做弹簧积分，并对膜变形角度做最短弧插值。
 纯函数式：只读写 ctx 字段，不持有状态。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ..physics import spring, lerp_angle
+from ..physics import lerp_angle, spring
 
 if TYPE_CHECKING:
     from slime_ball import SlimeBall
@@ -20,7 +21,5 @@ def smooth_membrane_springs(ctx: "SlimeBall") -> None:
     ds = ctx.dt_scale
     ctx.px, ctx.px_v = spring(ctx.px, ctx.px_v, ctx._tpx, c.mem_k, c.mem_d, ds)
     ctx.py, ctx.py_v = spring(ctx.py, ctx.py_v, ctx._tpy, c.mem_k, c.mem_d, ds)
-    ctx.deform, ctx.deform_v = spring(
-        ctx.deform, ctx.deform_v, ctx._tdeform, c.deform_k, c.deform_d, ds)
-    ctx.deform_angle = lerp_angle(ctx.deform_angle, ctx._tangle,
-                                  c.deform_angle_lerp, ds)
+    ctx.deform, ctx.deform_v = spring(ctx.deform, ctx.deform_v, ctx._tdeform, c.deform_k, c.deform_d, ds)
+    ctx.deform_angle = lerp_angle(ctx.deform_angle, ctx._tangle, c.deform_angle_lerp, ds)

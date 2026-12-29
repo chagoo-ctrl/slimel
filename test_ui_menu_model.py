@@ -5,6 +5,7 @@
 replace_root 按标题路径恢复、busy/hover 状态、模型零 Qt 依赖。
 运行：python test_ui_menu_model.py
 """
+
 import ast
 import os
 
@@ -16,6 +17,8 @@ from slime.ui.menu.model import (
 )
 
 errors = []
+
+
 def check(cond, msg):
     if not cond:
         errors.append(msg)
@@ -35,8 +38,7 @@ def test_from_legacy():
     sub = MenuNode.from_legacy("更多", ("submenu", [("x", _noop), ("r", ("back",))]))
     check(sub.kind is MenuKind.SUBMENU, "('submenu',...)→SUBMENU")
     check(len(sub.children) == 2, "子菜单递归转换")
-    check(sub.children[0].kind is MenuKind.ACTION and sub.children[1].kind is MenuKind.BACK,
-          "子节点类型正确")
+    check(sub.children[0].kind is MenuKind.ACTION and sub.children[1].kind is MenuKind.BACK, "子节点类型正确")
 
 
 def test_build_and_enter_back():
@@ -44,8 +46,7 @@ def test_build_and_enter_back():
     model.add_item("设置", _noop)
     model.add_submenu("脚本", [("a", _noop), ("b", None)])
     root = model.visible_nodes()
-    check(len(root) == 2 and root[0].kind is MenuKind.ACTION and root[1].kind is MenuKind.SUBMENU,
-          "根节点构建")
+    check(len(root) == 2 and root[0].kind is MenuKind.ACTION and root[1].kind is MenuKind.SUBMENU, "根节点构建")
     model.enter_submenu(root[1])
     page = model.visible_nodes()
     # 子两项 + 自动追加的返回项
@@ -87,8 +88,7 @@ def test_replace_root_preserves_path():
     check(page[0].label == "s2" and page[-1].kind is MenuKind.BACK, "按标题路径恢复子页")
     # 路径上的子菜单消失 → 停在最近层级（此处回根）
     model.replace_root([("顶层", _noop)])
-    check(len(model.visible_nodes()) == 1 and model.visible_nodes()[0].label == "顶层",
-          "路径缺失时回退到最近层级")
+    check(len(model.visible_nodes()) == 1 and model.visible_nodes()[0].label == "顶层", "路径缺失时回退到最近层级")
 
 
 def test_busy_and_hover():

@@ -6,13 +6,18 @@
 - overlay.paint_active_overlay：blit 后屏幕分辨率面板叠加；
 - layers/：glow/body/glass/…/face 各层，方法体自旧 renderer 原样搬迁。
 """
+
 from __future__ import annotations
 
 from .compositor import SlimeRenderer
-from .pipeline import BODY_LAYERS, paint_body_layers
 from .layers.face import (
-    EXPR_NORMAL, EXPR_SQUEEZE, EXPR_HOLLOW, EYE_SQUEEZE_TILT_DEG, FaceLayer,
+    EXPR_HOLLOW,
+    EXPR_NORMAL,
+    EXPR_SQUEEZE,
+    EYE_SQUEEZE_TILT_DEG,
+    FaceLayer,
 )
+from .pipeline import BODY_LAYERS, paint_body_layers
 
 __all__ = [
     "SlimeRenderer",

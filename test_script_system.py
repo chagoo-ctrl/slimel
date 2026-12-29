@@ -22,6 +22,7 @@
     cd slimel
     python test_script_system.py
 """
+
 import logging
 import shutil
 import socket
@@ -38,11 +39,14 @@ try:
     import PySide6  # noqa: F401
 except ImportError:
     import types
+
     _qt = types.ModuleType("PySide6")
     _qtgui = types.ModuleType("PySide6.QtGui")
+
     class _QColor:
         def __init__(self, *a, **k):
             pass
+
     _qtgui.QColor = _QColor
     _qt.QtGui = _qtgui
     sys.modules["PySide6"] = _qt
@@ -51,9 +55,7 @@ except ImportError:
 logging.basicConfig(level=logging.ERROR, format="%(levelname)s %(name)s: %(message)s")
 
 from slime import SlimeConfig
-from slime.script import (ScriptManager, SCRIPT_SETTINGS,
-                          get_script_setting_by_id,
-                          clear_script_registry)
+from slime.script import ScriptManager, SCRIPT_SETTINGS, get_script_setting_by_id, clear_script_registry
 
 SCRIPTS_DIR = Path(__file__).parent / "slime" / "script" / "scripts"
 PASS, FAIL = 0, 0
@@ -72,12 +74,14 @@ def check(name, cond, extra=""):
 class MockParticles:
     def __init__(self):
         self.emitted = []
+
     def emit(self, x, y, count, speed, **kw):
         self.emitted.append((x, y, count, speed, kw))
 
 
 class MockCtx:
     """模拟 SlimeBall 中脚本会访问的最小接口。"""
+
     def __init__(self, script_cfg):
         self.expression = "normal"
         self.cx = 50.0
@@ -86,6 +90,7 @@ class MockCtx:
         self.script_cfg = script_cfg
         self.ripples = []
         self.particles = MockParticles()
+
     def add_ripple(self, x, y):
         self.ripples.append((x, y))
 
@@ -110,28 +115,26 @@ def test_load_and_registry():
     cfg_dir = tmp / "cfg"
     mgr = ScriptManager(SlimeConfig(), SCRIPTS_DIR, cfg_dir)
     ids = mgr.load_all(ctx=None)
-    # scripts 目录除两个示例外还可能内置其他正式脚本，
-    # 这里只断言两个示例一定被加载（不把业务脚本数量耦合进来）
-    check("加载到两个示例脚本",
-          {"emotion_cycle", "particle_burst"} <= set(ids), ids)
+    # scripts 目录除两个示例外还可能放入其他脚本，
+    # 这里只断言两个示例一定被加载（不把其他脚本数量耦合进来）
+    check("加载到两个示例脚本", {"emotion_cycle", "particle_burst"} <= set(ids), ids)
     ec = mgr.get_script("emotion_cycle")
     pb = mgr.get_script("particle_burst")
     check("emotion_cycle 为 brain 型", ec.type == "brain")
     check("particle_burst 为 tool 型", pb.type == "tool")
-    check("两脚本均未 broken", not ec.broken and not pb.broken,
-          f"{ec.last_error}/{pb.last_error}")
+    check("两脚本均未 broken", not ec.broken and not pb.broken, f"{ec.last_error}/{pb.last_error}")
     check("首个脚本 base_id=20000", ec.base_id == 20000, ec.base_id)
     check("第二个脚本 base_id=20050", pb.base_id == 20050, pb.base_id)
     # 仅统计两个示例脚本的配置项（2+3），不包含其他内置业务脚本
     example_spec_count = len(ec.settings_spec) + len(pb.settings_spec)
-    check("两个示例脚本 SCRIPT_SETTINGS 共 5 项(2+3)", example_spec_count == 5,
-          example_spec_count)
+    check("两个示例脚本 SCRIPT_SETTINGS 共 5 项(2+3)", example_spec_count == 5, example_spec_count)
     spec = get_script_setting_by_id(20000)
-    check("20000 号设置存在且 key 带命名空间",
-          spec is not None and spec.key == "emotion_cycle.interval",
-          spec.key if spec else None)
-    check("默认配置已初始化 interval=1.5",
-          mgr.config_store.get("emotion_cycle", "interval") == 1.5)
+    check(
+        "20000 号设置存在且 key 带命名空间",
+        spec is not None and spec.key == "emotion_cycle.interval",
+        spec.key if spec else None,
+    )
+    check("默认配置已初始化 interval=1.5", mgr.config_store.get("emotion_cycle", "interval") == 1.5)
     check("编号状态文件已生成", (cfg_dir / "_allocator.json").exists())
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -145,19 +148,25 @@ def test_tool_run():
     ctx = MockCtx(mgr.config_store)
     ok = mgr.run_tool("particle_burst", ctx)
     check("run_tool 返回成功", ok)
-    check("粒子被发射 24 个", len(ctx.particles.emitted) == 1
-          and ctx.particles.emitted[0][2] == 24, ctx.particles.emitted)
+    check(
+        "粒子被发射 24 个", len(ctx.particles.emitted) == 1 and ctx.particles.emitted[0][2] == 24, ctx.particles.emitted
+    )
     check("涟漪被添加", len(ctx.ripples) == 1, ctx.ripples)
     # 修改配置后生效
     mgr.config_store.set("particle_burst", "count", 40)
     mgr.run_tool("particle_burst", ctx)
     check("修改配置后发射 40 个", ctx.particles.emitted[-1][2] == 40)
     # tool 异常不熔断：坏 tool 反复可点
-    make_script(tmp / "badtool", "badtool", """
+    make_script(
+        tmp / "badtool",
+        "badtool",
+        """
         [tool.slimel.script]
         id = "badtool"
         type = "tool"
-    """, "def run(ctx): raise RuntimeError('x')\n")
+    """,
+        "def run(ctx): raise RuntimeError('x')\n",
+    )
     mgr2 = ScriptManager(SlimeConfig(), tmp / "badtool", tmp / "cfg2")
     mgr2.load_all()
     bt = mgr2.get_script("badtool")
@@ -199,7 +208,10 @@ def test_breaker():
     print("\n[4] brain 异常熔断（tripped 语义）")
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
-    make_script(scripts, "bad_brain", """
+    make_script(
+        scripts,
+        "bad_brain",
+        """
         [tool.slimel.script]
         id = "bad_brain"
         name = "坏脑"
@@ -208,13 +220,15 @@ def test_breaker():
         [project]
         name = "bad_brain"
         dependencies = []
-    """, """
+    """,
+        """
         n = 0
         def update(ctx, dt):
             global n
             n += 1
             raise RuntimeError("boom")
-    """)
+    """,
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     mgr.load_all()
     ctx = MockCtx(mgr.config_store)
@@ -223,16 +237,16 @@ def test_breaker():
     mgr.toggle_brain("bad_brain", ctx)
     for _ in range(5):
         mgr.update_brains(ctx, 0.016)
-    check("连续失败 5 次后熔断为 tripped（非 broken）",
-          bad.tripped and not bad.broken and bad not in mgr.active_brains,
-          f"broken={bad.broken} tripped={bad.tripped}")
+    check(
+        "连续失败 5 次后熔断为 tripped（非 broken）",
+        bad.tripped and not bad.broken and bad not in mgr.active_brains,
+        f"broken={bad.broken} tripped={bad.tripped}",
+    )
     item = next(i for i in mgr.get_menu_items() if i["script_id"] == "bad_brain")
-    check("菜单显示熔断并带 tripped 字段",
-          item["tripped"] and item["label"].startswith("[熔断]"), item["label"])
+    check("菜单显示熔断并带 tripped 字段", item["tripped"] and item["label"].startswith("[熔断]"), item["label"])
     # 手动重新启用（等同菜单点击）清除熔断
     mgr.toggle_brain("bad_brain", ctx)
-    check("重启用清除 tripped/fail_count",
-          not bad.tripped and bad.fail_count == 0 and bad in mgr.active_brains)
+    check("重启用清除 tripped/fail_count", not bad.tripped and bad.fail_count == 0 and bad in mgr.active_brains)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -246,13 +260,11 @@ def test_unload_reclaim():
     mgr.unload_script("emotion_cycle")
     check("卸载后脚本移除", mgr.get_script("emotion_cycle") is None)
     check("编号已回收", mgr.allocator.get_base_id("emotion_cycle") is None)
-    check("配置文件保留(策略A)",
-          (tmp / "cfg" / "emotion_cycle.json").exists())
+    check("配置文件保留(策略A)", (tmp / "cfg" / "emotion_cycle.json").exists())
     # 重新加载，编号被 particle_burst 之后的新脚本复用低地址
     mgr.load_all()
     ec = mgr.get_script("emotion_cycle")
-    check("重装后仍从 20000 起（与 particle_burst 排序后）",
-          ec.base_id == base_ec, ec.base_id)
+    check("重装后仍从 20000 起（与 particle_burst 排序后）", ec.base_id == base_ec, ec.base_id)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -262,15 +274,23 @@ def test_bad_metadata_and_missing_dep():
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
     # id 非法
-    make_script(scripts, "bad id", """
+    make_script(
+        scripts,
+        "bad id",
+        """
         [tool.slimel.script]
         id = "bad id"
         type = "tool"
         [project]
         name = "x"
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     # 缺依赖
-    make_script(scripts, "need_dep", """
+    make_script(
+        scripts,
+        "need_dep",
+        """
         [tool.slimel.script]
         id = "need_dep"
         name = "缺依赖脚本"
@@ -278,14 +298,15 @@ def test_bad_metadata_and_missing_dep():
         [project]
         name = "need_dep"
         dependencies = ["definitely_not_installed_xyz"]
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     ids = mgr.load_all()
     check("非法 id 脚本被拒绝", "bad id" not in ids and "need_dep" in ids)
     nd = mgr.get_script("need_dep")
     check("缺依赖脚本标记 broken", nd is not None and nd.broken)
-    check("记录缺失依赖名", "definitely_not_installed_xyz" in nd.missing_deps,
-          nd.missing_deps)
+    check("记录缺失依赖名", "definitely_not_installed_xyz" in nd.missing_deps, nd.missing_deps)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -295,29 +316,42 @@ def test_bad_slot_does_not_break_global_load():
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
     # slot_size 非数字（旧版会抛 ValueError 炸穿 load_all）
-    make_script(scripts, "bad_slot", """
+    make_script(
+        scripts,
+        "bad_slot",
+        """
         [tool.slimel.script]
         id = "bad_slot"
         slot_size = "not-a-number"
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     # slot_size 非正数
-    make_script(scripts, "zero_slot", """
+    make_script(
+        scripts,
+        "zero_slot",
+        """
         [tool.slimel.script]
         id = "zero_slot"
         slot_size = 0
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     # 其后的正常脚本必须照常加载
-    make_script(scripts, "good_after", """
+    make_script(
+        scripts,
+        "good_after",
+        """
         [tool.slimel.script]
         id = "good_after"
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     ids = mgr.load_all()
-    check("非法 slot 脚本被拒绝",
-          "bad_slot" not in ids and "zero_slot" not in ids, ids)
+    check("非法 slot 脚本被拒绝", "bad_slot" not in ids and "zero_slot" not in ids, ids)
     check("后续正常脚本不受影响照常加载", ids == ["good_after"], ids)
-    check("正常脚本仍从 20000 起编号",
-          mgr.get_script("good_after").base_id == 20000)
+    check("正常脚本仍从 20000 起编号", mgr.get_script("good_after").base_id == 20000)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -327,7 +361,10 @@ def test_slot_auto_expand():
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
     # 首版：slot_size=2，只声明 1 项
-    make_script(scripts, "grow", """
+    make_script(
+        scripts,
+        "grow",
+        """
         [tool.slimel.script]
         id = "grow"
         type = "brain"
@@ -335,16 +372,23 @@ def test_slot_auto_expand():
         [tool.slimel.script.settings.k0]
         vtype = "float"
         default = 0.5
-    """, "def update(ctx, dt): pass\n")
+    """,
+        "def update(ctx, dt): pass\n",
+    )
     # 邻居占住紧邻高地址，迫使 grow 扩容时搬迁
-    make_script(scripts, "neighbor", """
+    make_script(
+        scripts,
+        "neighbor",
+        """
         [tool.slimel.script]
         id = "neighbor"
         slot_size = 4
         [tool.slimel.script.settings.n0]
         vtype = "int"
         default = 1
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     cfg_dir = tmp / "cfg"
     mgr = ScriptManager(SlimeConfig(), scripts, cfg_dir)
     mgr.load_all()
@@ -357,16 +401,17 @@ def test_slot_auto_expand():
     mgr.flush_config()
 
     # 第二版：grow 声明 6 个合法项（>2 槽），且 neighbor 堵在 20002 → 必须搬迁
-    decl = "\n".join(
-        f"[tool.slimel.script.settings.k{i}]\nvtype=\"float\"\ndefault={i}\n"
-        for i in range(6))
-    (scripts / "grow" / "pyproject.toml").write_text(textwrap.dedent(f"""
+    decl = "\n".join(f'[tool.slimel.script.settings.k{i}]\nvtype="float"\ndefault={i}\n' for i in range(6))
+    (scripts / "grow" / "pyproject.toml").write_text(
+        textwrap.dedent(f"""
         [tool.slimel.script]
         id = "grow"
         type = "brain"
         slot_size = 2
         {decl}
-    """), encoding="utf-8")
+    """),
+        encoding="utf-8",
+    )
     mgr.load_all()
     grow = mgr.get_script("grow")
     nb = mgr.get_script("neighbor")
@@ -375,45 +420,51 @@ def test_slot_auto_expand():
     all_ids = [s.id for s in SCRIPT_SETTINGS]
     check("grow 实际槽位扩到 6", grow.slot_size == 6, grow.slot_size)
     check("grow 因后方被堵而搬迁（离开 20000）", grow.base_id != 20000, grow.base_id)
-    check("grow 6 项编号连续", grow_ids == list(range(grow.base_id, grow.base_id + 6)),
-          grow_ids)
+    check("grow 6 项编号连续", grow_ids == list(range(grow.base_id, grow.base_id + 6)), grow_ids)
     check("全局编号无重复", len(all_ids) == len(set(all_ids)), all_ids)
-    check("两脚本编号段不重叠", not (set(grow_ids) & set(nb_ids)),
-          f"{grow_ids} vs {nb_ids}")
-    check("用户旧值按 key 保留（k0=9.9）",
-          mgr.config_store.get("grow", "k0") == 9.9,
-          mgr.config_store.get("grow", "k0"))
-    check("新增键用 default 补全（k5=5）",
-          mgr.config_store.get("grow", "k5") == 5)
+    check("两脚本编号段不重叠", not (set(grow_ids) & set(nb_ids)), f"{grow_ids} vs {nb_ids}")
+    check(
+        "用户旧值按 key 保留（k0=9.9）", mgr.config_store.get("grow", "k0") == 9.9, mgr.config_store.get("grow", "k0")
+    )
+    check("新增键用 default 补全（k5=5）", mgr.config_store.get("grow", "k5") == 5)
 
     # 全新加载场景：声明 52 项（>默认 50），第二脚本编号接续不重叠。
     # 目录按名字典序扫描，命名 a_big / z_after 保证扩容脚本先加载。
     scripts2 = tmp / "s2"
-    big_decl = "".join(
-        f"[tool.slimel.script.settings.j{i}]\nvtype=\"float\"\ndefault=0\n"
-        for i in range(52))
-    make_script(scripts2, "a_big", f"""
+    big_decl = "".join(f'[tool.slimel.script.settings.j{i}]\nvtype="float"\ndefault=0\n' for i in range(52))
+    make_script(
+        scripts2,
+        "a_big",
+        f"""
         [tool.slimel.script]
         id = "a_big"
         {big_decl}
-    """, "def run(ctx): pass\n")
-    make_script(scripts2, "z_after", """
+    """,
+        "def run(ctx): pass\n",
+    )
+    make_script(
+        scripts2,
+        "z_after",
+        """
         [tool.slimel.script]
         id = "z_after"
         [tool.slimel.script.settings.a]
         vtype = "int"
         default = 1
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr2 = ScriptManager(SlimeConfig(), scripts2, tmp / "cfg2")
     mgr2.load_all()
     big = mgr2.get_script("a_big")
     after = mgr2.get_script("z_after")
     check("52 项自动扩到 52 槽", big.slot_size == 52 and len(big.settings_spec) == 52)
-    check("后续脚本从扩容段之后接续（20052）",
-          after.base_id == 20052 and after.settings_spec[0].id == 20052,
-          (after.base_id, after.settings_spec))
-    mgr2_ids = ([s.id for s in big.settings_spec]
-                + [s.id for s in after.settings_spec])
+    check(
+        "后续脚本从扩容段之后接续（20052）",
+        after.base_id == 20052 and after.settings_spec[0].id == 20052,
+        (after.base_id, after.settings_spec),
+    )
+    mgr2_ids = [s.id for s in big.settings_spec] + [s.id for s in after.settings_spec]
     check("本次加载两脚本编号不重叠", len(mgr2_ids) == len(set(mgr2_ids)))
     shutil.rmtree(tmp, ignore_errors=True)
 
@@ -424,42 +475,55 @@ def test_entry_relative_root():
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
     # helper:run 指向 helper.py（旧版会静默绑到 __init__ 的 run）
-    make_script(scripts, "sub_entry", """
+    make_script(
+        scripts,
+        "sub_entry",
+        """
         [tool.slimel.script]
         id = "sub_entry"
         entry = "helper:run"
-    """, """
+    """,
+        """
         def run(ctx):
             return 'init'
-    """, files={"helper.py": "def run(ctx): return 'helper-ok'\n"})
+    """,
+        files={"helper.py": "def run(ctx): return 'helper-ok'\n"},
+    )
     # 子包路径 a.b:func
-    make_script(scripts, "pkg_entry", """
+    make_script(
+        scripts,
+        "pkg_entry",
+        """
         [tool.slimel.script]
         id = "pkg_entry"
         entry = "core.logic:run"
-    """, """
+    """,
+        """
         def run(ctx):
             return 'init'
-    """, files={"core/__init__.py": "",
-                "core/logic.py": "def run(ctx): return 'pkg-ok'\n"})
+    """,
+        files={"core/__init__.py": "", "core/logic.py": "def run(ctx): return 'pkg-ok'\n"},
+    )
     # 指向不存在的子模块 → broken
-    make_script(scripts, "ghost_entry", """
+    make_script(
+        scripts,
+        "ghost_entry",
+        """
         [tool.slimel.script]
         id = "ghost_entry"
         entry = "ghost:run"
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     mgr.load_all()
     se = mgr.get_script("sub_entry")
     pe = mgr.get_script("pkg_entry")
     ge = mgr.get_script("ghost_entry")
     check("helper:run 未 broken", not se.broken, se.last_error)
-    check("helper:run 绑定到 helper 子模块", se.module.run(None) == "helper-ok",
-          se.module.run(None))
-    check("core.logic:run 绑定到子包模块", not pe.broken and pe.module.run(None) == "pkg-ok",
-          pe.last_error)
-    check("缺失子模块标记 broken", ge.broken and "导入失败" in (ge.last_error or ""),
-          ge.last_error)
+    check("helper:run 绑定到 helper 子模块", se.module.run(None) == "helper-ok", se.module.run(None))
+    check("core.logic:run 绑定到子包模块", not pe.broken and pe.module.run(None) == "pkg-ok", pe.last_error)
+    check("缺失子模块标记 broken", ge.broken and "导入失败" in (ge.last_error or ""), ge.last_error)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -468,7 +532,10 @@ def test_settings_validation():
     print("\n[10] settings 声明校验（非法项跳过、不占编号）")
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
-    make_script(scripts, "validated", """
+    make_script(
+        scripts,
+        "validated",
+        """
         [tool.slimel.script]
         id = "validated"
         [tool.slimel.script.settings.a]
@@ -481,7 +548,9 @@ def test_settings_validation():
         [tool.slimel.script.settings.c]
         vtype = "int"
         default = 3
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     mgr.load_all()
     inst = mgr.get_script("validated")
@@ -498,26 +567,34 @@ def test_permissions_menu():
     print("\n[11] permissions 知情声明")
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
-    make_script(scripts, "danger", """
+    make_script(
+        scripts,
+        "danger",
+        """
         [tool.slimel.script]
         id = "danger"
         [tool.slimel.script.permissions]
         network = true
         filesystem = false
-    """, "def run(ctx): pass\n")
-    make_script(scripts, "safe", """
+    """,
+        "def run(ctx): pass\n",
+    )
+    make_script(
+        scripts,
+        "safe",
+        """
         [tool.slimel.script]
         id = "safe"
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     mgr.load_all()
     items = {i["script_id"]: i for i in mgr.get_menu_items()}
     check("危险脚本 danger 标记为 True", items["danger"]["danger"] is True)
     check("permissions 原样输出", items["danger"]["permissions"].get("network") is True)
-    check("菜单名追加 ! 标记", items["danger"]["label"].endswith("!"),
-          items["danger"]["label"])
-    check("安全脚本无标记", items["safe"]["danger"] is False
-          and not items["safe"]["label"].endswith("!"))
+    check("菜单名追加「高权限」标记", "高权限" in items["danger"]["label"], items["danger"]["label"])
+    check("安全脚本无标记", items["safe"]["danger"] is False and "高权限" not in items["safe"]["label"])
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -526,22 +603,32 @@ def test_multi_brain_order():
     print("\n[12] 多 brain 并行按菜单名顺序执行")
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
-    make_script(scripts, "zeta", """
+    make_script(
+        scripts,
+        "zeta",
+        """
         [tool.slimel.script]
         id = "zeta"
         type = "brain"
-    """, """
+    """,
+        """
         def update(ctx, dt):
             ctx.log.append('zeta')
-    """)
-    make_script(scripts, "alpha", """
+    """,
+    )
+    make_script(
+        scripts,
+        "alpha",
+        """
         [tool.slimel.script]
         id = "alpha"
         type = "brain"
-    """, """
+    """,
+        """
         def update(ctx, dt):
             ctx.log.append('alpha')
-    """)
+    """,
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     mgr.load_all()
     ctx = MockCtx(mgr.config_store)
@@ -559,18 +646,24 @@ def test_review_hardening():
     """代码审查加固：非表 permissions/settings 容错、加载期 broken 不可直接
     启用、编号分配失败时原始 settings 声明仍保留（供自愈重建）。"""
     from slime.script.id_allocator import IDAllocationError
+
     tmp = Path(tempfile.mkdtemp())
     scripts, cfg = tmp / "scripts", tmp / "cfg"
 
     # case1：permissions/settings 写成非表（字符串/数组），不炸、按空处理
-    make_script(scripts, "badtypes", """
+    make_script(
+        scripts,
+        "badtypes",
+        """
         [tool.slimel.script]
         id = "badtypes"
         name = "BadTypes"
         type = "tool"
         permissions = "not-a-table"
         settings = [1, 2, 3]
-        """, "def run(ctx):\n    pass\n")
+        """,
+        "def run(ctx):\n    pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, cfg)
     ids = mgr.load_all()
     check("非表声明脚本仍登记", ids == ["badtypes"], ids)
@@ -581,12 +674,17 @@ def test_review_hardening():
     check("非表 permissions 不标 danger", item["danger"] is False)
 
     # case2：brain 模块导入期硬失败（module=None），toggle 不得直接启用
-    make_script(scripts, "brokenbrain", """
+    make_script(
+        scripts,
+        "brokenbrain",
+        """
         [tool.slimel.script]
         id = "brokenbrain"
         name = "BrokenBrain"
         type = "brain"
-        """, "raise RuntimeError('import boom')\n")
+        """,
+        "raise RuntimeError('import boom')\n",
+    )
     mgr2 = ScriptManager(SlimeConfig(), scripts, tmp / "cfg2")
     mgr2.load_all()
     bi = mgr2.get_script("brokenbrain")
@@ -600,7 +698,10 @@ def test_review_hardening():
     # case3：编号分配失败时，原始 settings_decl 已提前挂上（M3），
     # 便于 load_all 统一重建时拿到真实声明
     s3 = tmp / "s3"
-    make_script(s3, "nocap", """
+    make_script(
+        s3,
+        "nocap",
+        """
         [tool.slimel.script]
         id = "nocap"
         name = "NoCap"
@@ -608,15 +709,18 @@ def test_review_hardening():
         [tool.slimel.script.settings.k1]
         vtype = "float"
         default = 1.0
-        """, "def run(ctx):\n    pass\n")
+        """,
+        "def run(ctx):\n    pass\n",
+    )
     mgr3 = ScriptManager(SlimeConfig(), s3, tmp / "cfg3")
+
     def _boom(*a, **k):
         raise IDAllocationError("模拟编号池不足")
+
     mgr3.allocator.ensure_capacity = _boom
     inst3 = mgr3.load_script(s3 / "nocap")
     check("编号失败返回 broken 实例", inst3 is not None and inst3.broken)
-    check("编号失败仍保留原始 settings 声明",
-          "k1" in inst3.settings_decl, inst3.settings_decl)
+    check("编号失败仍保留原始 settings 声明", "k1" in inst3.settings_decl, inst3.settings_decl)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -629,12 +733,16 @@ def test_custom_menu():
     release = threading.Event()
 
     # 自定义菜单脚本：没有 run，只有 get_menu/on_action
-    make_script(scripts, "tasks", """
+    make_script(
+        scripts,
+        "tasks",
+        """
         [tool.slimel.script]
         id = "tasks"
         name = "Tasks"
         type = "tool"
-        """, """
+        """,
+        """
         import time
         DONE = {'v': False}
         def get_menu(ctx):
@@ -650,25 +758,37 @@ def test_custom_menu():
                 ctx.started.set()
                 ctx.release.wait(timeout=5)
                 DONE['v'] = True
-        """)
+        """,
+    )
     # 只有 get_menu 没有 on_action：不算可用自定义菜单，且无 run → broken
-    make_script(scripts, "menuonly", """
+    make_script(
+        scripts,
+        "menuonly",
+        """
         [tool.slimel.script]
         id = "menuonly"
         name = "MenuOnly"
         type = "tool"
-        """, "def get_menu(ctx):\n    return []\n")
+        """,
+        "def get_menu(ctx):\n    return []\n",
+    )
     # 普通 tool（run），向后兼容
-    make_script(scripts, "plain", """
+    make_script(
+        scripts,
+        "plain",
+        """
         [tool.slimel.script]
         id = "plain"
         name = "Plain"
         type = "tool"
-        """, "def run(ctx):\n    ctx.ran = True\n")
+        """,
+        "def run(ctx):\n    ctx.ran = True\n",
+    )
 
     class Ctx:
         refreshes = 0
         ran = False
+
         def request_script_menu_refresh(self):
             self.refreshes += 1
 
@@ -690,8 +810,7 @@ def test_custom_menu():
     ctx.release = release
     acts = mgr.get_action_menu("tasks", ctx)
     labels = [a["id"] for a in acts]
-    check("菜单规整（dict/元组/字符串，过滤空id与非法项）",
-          labels == ["job", "open", "plain_str"], labels)
+    check("菜单规整（dict/元组/字符串，过滤空id与非法项）", labels == ["job", "open", "plain_str"], labels)
 
     # 后台执行 + 防重入
     r1 = mgr.invoke_action("tasks", "job", ctx)
@@ -731,7 +850,10 @@ def test_message_hub():
     dispatch 能路由到脚本 on_message，未声明通道/无 on_message 正确处理。"""
     tmp = Path(tempfile.mkdtemp())
     scripts, cfg = tmp / "scripts", tmp / "cfg"
-    make_script(scripts, "receiver", """
+    make_script(
+        scripts,
+        "receiver",
+        """
         [tool.slimel.script]
         id = "receiver"
         name = "Receiver"
@@ -739,7 +861,8 @@ def test_message_hub():
 
         [tool.slimel.script.receive]
         channels = ["cookie", "event"]
-        """, """
+        """,
+        """
         INBOX = []
         def get_menu(ctx):
             return [('noop', '占位')]
@@ -747,9 +870,13 @@ def test_message_hub():
             pass
         def on_message(ctx, channel, payload):
             INBOX.append((channel, payload))
-        """)
+        """,
+    )
     # 声明了通道但没实现 on_message
-    make_script(scripts, "nohandler", """
+    make_script(
+        scripts,
+        "nohandler",
+        """
         [tool.slimel.script]
         id = "nohandler"
         name = "NoHandler"
@@ -757,22 +884,21 @@ def test_message_hub():
 
         [tool.slimel.script.receive]
         channels = ["cookie"]
-        """, "def run(ctx):\n    pass\n")
+        """,
+        "def run(ctx):\n    pass\n",
+    )
 
     mgr = ScriptManager(SlimeConfig(), scripts, cfg)
-    mgr.hub.port = _free_port()   # 用空闲端口，避免与真机/并发冲突
+    mgr.hub.port = _free_port()  # 用空闲端口，避免与真机/并发冲突
     mgr.load_all()
     recv = mgr.get_script("receiver")
-    check("receiver 解析出两个通道",
-          set(recv.receive_channels) == {"cookie", "event"}, recv.receive_channels)
+    check("receiver 解析出两个通道", set(recv.receive_channels) == {"cookie", "event"}, recv.receive_channels)
     check("receiver 识别 on_message", recv.has_on_message)
-    check("加载后 hub 已注册通道",
-          mgr.hub.registered_channels("receiver") == {"cookie", "event"})
+    check("加载后 hub 已注册通道", mgr.hub.registered_channels("receiver") == {"cookie", "event"})
     check("有通道后 hub 懒启动监听", mgr.hub.is_running)
     noh = mgr.get_script("nohandler")
     check("缺 on_message 者识别为无接收钩子", not noh.has_on_message)
-    check("缺 on_message 者不向 hub 注册",
-          mgr.hub.registered_channels("nohandler") == set())
+    check("缺 on_message 者不向 hub 注册", mgr.hub.registered_channels("nohandler") == set())
 
     # dispatch 路由到脚本模块
     ok, info = mgr.hub.dispatch("receiver", "cookie", {"k": 1}, None)
@@ -784,15 +910,15 @@ def test_message_hub():
 
     # HTTP 层：OPTIONS 预检放行 + CORS/PNA 头；错 token 404/403
     import urllib.request, urllib.error
+
     base = f"http://127.0.0.1:{mgr.hub.port}"
     opt = urllib.request.Request(base + "/msg/receiver/cookie", method="OPTIONS")
     with urllib.request.urlopen(opt, timeout=5) as r:
         check("OPTIONS 预检返回 204", r.status == 204, r.status)
-        check("预检带 PNA 放行头",
-              r.headers.get("Access-Control-Allow-Private-Network") == "true")
-    bad = urllib.request.Request(base + "/msg/receiver/cookie",
-                                 data=b"{}", method="POST",
-                                 headers={"X-Report-Token": "wrong"})
+        check("预检带 PNA 放行头", r.headers.get("Access-Control-Allow-Private-Network") == "true")
+    bad = urllib.request.Request(
+        base + "/msg/receiver/cookie", data=b"{}", method="POST", headers={"X-Report-Token": "wrong"}
+    )
     try:
         urllib.request.urlopen(bad, timeout=5)
         check("错 token 返回 403", False)
@@ -819,10 +945,8 @@ def test_dependency_installer():
     check("去空白", pip_requirement("  xlwt ") == "xlwt")
 
     # 构造 pip 命令：当前解释器 -m pip install + 进度条 + 去重保序
-    ins = PipInstaller(["pycryptodome:Crypto", "requests>=2.0",
-                        "requests>=2.0", " xlwt "], "")
-    check("需求去重保序", ins.requirements ==
-          ["pycryptodome", "requests>=2.0", "xlwt"], ins.requirements)
+    ins = PipInstaller(["pycryptodome:Crypto", "requests>=2.0", "requests>=2.0", " xlwt "], "")
+    check("需求去重保序", ins.requirements == ["pycryptodome", "requests>=2.0", "xlwt"], ins.requirements)
     cmd = ins._build_command()
     check("用当前解释器 -m pip", cmd[:3] == [sys.executable, "-m", "pip"])
     check("含 install", "install" in cmd)
@@ -831,14 +955,18 @@ def test_dependency_installer():
     check("无镜像时不加 index-url", "--index-url" not in cmd)
     ins2 = PipInstaller(["xlwt"], "https://pypi.tuna.tsinghua.edu.cn/simple")
     cmd2 = ins2._build_command()
-    check("指定镜像时加 index-url",
-          "--index-url" in cmd2 and
-          cmd2[cmd2.index("--index-url") + 1] == "https://pypi.tuna.tsinghua.edu.cn/simple")
+    check(
+        "指定镜像时加 index-url",
+        "--index-url" in cmd2 and cmd2[cmd2.index("--index-url") + 1] == "https://pypi.tuna.tsinghua.edu.cn/simple",
+    )
 
     # 缺依赖脚本：标签 [缺依赖]，且原始 dependencies 留存供安装
     tmp = Path(tempfile.mkdtemp())
     scripts = tmp / "scripts"
-    make_script(scripts, "need_dep", """
+    make_script(
+        scripts,
+        "need_dep",
+        """
         [tool.slimel.script]
         id = "need_dep"
         name = "缺依赖脚本"
@@ -846,16 +974,17 @@ def test_dependency_installer():
         [project]
         name = "need_dep"
         dependencies = ["definitely_not_installed_xyz:dnxyz", "xlwt"]
-    """, "def run(ctx): pass\n")
+    """,
+        "def run(ctx): pass\n",
+    )
     mgr = ScriptManager(SlimeConfig(), scripts, tmp / "cfg")
     mgr.load_all()
     nd = mgr.get_script("need_dep")
-    check("缺依赖 broken", nd.broken and nd.missing_deps ==
-          ["definitely_not_installed_xyz", "xlwt"], nd.missing_deps)
+    check("缺依赖 broken", nd.broken and nd.missing_deps == ["definitely_not_installed_xyz", "xlwt"], nd.missing_deps)
     check("标签为 [缺依赖]", nd.menu_label().startswith("[缺依赖]"), nd.menu_label())
-    check("原始依赖留存（含 :导入名）",
-          nd.dependencies == ["definitely_not_installed_xyz:dnxyz", "xlwt"],
-          nd.dependencies)
+    check(
+        "原始依赖留存（含 :导入名）", nd.dependencies == ["definitely_not_installed_xyz:dnxyz", "xlwt"], nd.dependencies
+    )
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -876,5 +1005,5 @@ if __name__ == "__main__":
     test_custom_menu()
     test_message_hub()
     test_dependency_installer()
-    print(f"\n{'='*50}\n结果：{PASS} 通过，{FAIL} 失败")
+    print(f"\n{'=' * 50}\n结果：{PASS} 通过，{FAIL} 失败")
     sys.exit(1 if FAIL else 0)

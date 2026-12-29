@@ -3,6 +3,7 @@
 粒子系统本身在 Layer0 的 particles.py（自带状态与更新），本层只负责在管线
 固定位置调用其绘制，保持与原 render_frame 中 ``ctx.particles.draw(p)`` 等价。
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

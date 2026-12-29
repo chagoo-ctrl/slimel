@@ -9,6 +9,7 @@
 
 renderer 当前支持的表情：'normal'（实心椭圆）、'squeeze'（眯眼）、'hollow'（空心）。
 """
+
 import logging
 
 log = logging.getLogger("slimel.script.emotion_cycle")

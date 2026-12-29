@@ -1,8 +1,8 @@
 """更新引擎端到端（假 HTTP + 临时安装根）。"""
+
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import shutil
 import tempfile
@@ -94,20 +94,32 @@ def main() -> int:
     (scripts / "user.txt").write_text("KEEP", encoding="utf-8")
 
     pkg = tmp / "core.zip"
-    _build_zip(pkg, {
-        "slime_v0.1.33/slime/__init__.py": "NEW",
-        "slime_v0.1.33/slime_ball.py": "NEW",
-        "slime_v0.1.33/slime-version.json": '{"version":"0.1.33"}',
-    })
+    _build_zip(
+        pkg,
+        {
+            "slime_v0.1.33/slime/__init__.py": "NEW",
+            "slime_v0.1.33/slime_ball.py": "NEW",
+            "slime_v0.1.33/slime-version.json": '{"version":"0.1.33"}',
+        },
+    )
     raw = pkg.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
     manifest = {
-        "schema": 1, "channel": "stable", "generated_at": "2026-12-10T00:00:00+08:00",
-        "core": {"id": "core", "version": "0.1.33",
-                 "url": "https://sagehuang.com/software/slime/slime_versions/slime-0.1.33.zip",
-                 "sha256": sha, "size": len(raw), "plain_sha256": sha,
-                 "plain_size": len(raw), "encrypted": False,
-                 "package_format": "zip", "restart": "core"},
+        "schema": 1,
+        "channel": "stable",
+        "generated_at": "2026-12-10T00:00:00+08:00",
+        "core": {
+            "id": "core",
+            "version": "0.1.33",
+            "url": "https://sagehuang.com/software/slime/slime_versions/slime-0.1.33.zip",
+            "sha256": sha,
+            "size": len(raw),
+            "plain_sha256": sha,
+            "plain_size": len(raw),
+            "encrypted": False,
+            "package_format": "zip",
+            "restart": "core",
+        },
         "scripts": [],
     }
     manifest_raw = json.dumps(manifest).encode()
@@ -119,8 +131,9 @@ def main() -> int:
         return _Resp(raw)
 
     host = _Host()
-    engine = UpdateEngine(root, "https://sagehuang.com/software/slime/update/manifest.json",
-                          host=host, current_version="0.1.32")
+    engine = UpdateEngine(
+        root, "https://sagehuang.com/software/slime/update/manifest.json", host=host, current_version="0.1.32"
+    )
     with patch.object(urllib.request, "urlopen", side_effect=fake_urlopen):
         plan = engine.check()
         check("检测到 core 更新", plan.available and plan.core is not None, plan.to_result())
@@ -131,14 +144,15 @@ def main() -> int:
     check("入口已替换", (root / "slime_ball.py").read_text(encoding="utf-8") == "NEW")
     check("版本已写", json.loads((root / "slime-version.json").read_text())["version"] == "0.1.33")
     check("用户脚本保留", (scripts / "user.txt").read_text(encoding="utf-8") == "KEEP")
-    check("脚本版本保留", '1.11' in (scripts / "pyproject.toml").read_text(encoding="utf-8"))
+    check("脚本版本保留", "1.11" in (scripts / "pyproject.toml").read_text(encoding="utf-8"))
     check("停止再启动", host.calls == ["stop", "start"], host.calls)
     check("备份索引存在", (root / "backup" / "index.json").exists())
 
     shutil.rmtree(tmp, ignore_errors=True)
     print("\n===== 更新引擎测试：%d 通过 / %d 失败 =====" % (8 - len(failures), len(failures)))
-    return 1 if failures else 0
+    assert not failures, failures
+    return 0
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def test_test_update_engine():
+    main()

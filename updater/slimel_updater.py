@@ -4,6 +4,7 @@
 不 import Qt；只把安装根加入 sys.path，再转给 slime.update.cli。
 放在 updater/ 下，v0.1.33 不替换自身，避免“更新器更新自己”的混版本。
 """
+
 from __future__ import annotations
 
 import sys

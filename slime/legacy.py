@@ -23,39 +23,44 @@
 本模块只许 re-export（文档串 / __future__ / import / __all__），禁止任何
 可执行逻辑回流（架构护栏 test_legacy_module_is_reexport_facade 看守）。
 """
+
 from __future__ import annotations
 
-# 菜单（原 slime/menu.py 门面）
-from .ui.menu.view import SlimeMenu
-# 渲染（原 slime/renderer.py 门面）
-from .render.compositor import SlimeRenderer
-from .render.layers.face import (
-    EXPR_NORMAL,
-    EXPR_SQUEEZE,
-    EXPR_HOLLOW,
-    EYE_SQUEEZE_TILT_DEG,
-)
-from .render.gradient import shape_gradient
-from .render.edge_curvature import estimate_edge_curvature
 # 自主控制器（原 slime/demo.py、slime/wander.py 门面）
-from .behavior.controllers.demo import Demo, SEQUENCE
+from .behavior.controllers.demo import SEQUENCE, Demo
 from .behavior.controllers.wander import WanderController
+
 # 膜交互（原 slime/interaction.py 门面）
 from .behavior.effects import (
     _shape_normalized_dist,
-    compute_membrane,
-    update_wake,
-    update_ripples,
     check_membrane_crossing,
+    compute_membrane,
     emit_interaction_particles,
+    update_ripples,
+    update_wake,
 )
+
 # 眼睛（原 slime/eye.py 门面）
 from .behavior.eye import (
-    _eye_target_for_state,
-    update_eye_base,
-    finalize_eyes,
     _clamp_point_in_path,
+    _eye_target_for_state,
+    finalize_eyes,
+    update_eye_base,
 )
+
+# 渲染（原 slime/renderer.py 门面）
+from .render.compositor import SlimeRenderer
+from .render.edge_curvature import estimate_edge_curvature
+from .render.gradient import shape_gradient
+from .render.layers.face import (
+    EXPR_HOLLOW,
+    EXPR_NORMAL,
+    EXPR_SQUEEZE,
+    EYE_SQUEEZE_TILT_DEG,
+)
+
+# 菜单（原 slime/menu.py 门面）
+from .ui.menu.view import SlimeMenu
 
 __all__ = [
     # menu

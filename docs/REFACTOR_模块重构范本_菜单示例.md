@@ -63,6 +63,7 @@ slime/
 ```python
 from dataclasses import dataclass
 
+
 @dataclass
 class UILayout:
     item_height_screen: float = 32.0

@@ -6,6 +6,8 @@
 样式级联内核见 :mod:`slime.ui.style`：纯数据、零 Qt，伪状态 + 三层来源 + 继承。
 三段槽盒模型见 :mod:`slime.ui.box`：纯数据、零 Qt，面板/行/文字槽/命中几何。
 """
+
+from .box import Rect, Row, RowLattice, panel_half_size
 from .config import UIConfig, UILayout, UITheme
 from .style import (
     Cascade,
@@ -13,10 +15,17 @@ from .style import (
     compute_style,
     menu_item_cascade,
 )
-from .box import Rect, Row, RowLattice, panel_half_size
 
 __all__ = [
-    "UIConfig", "UILayout", "UITheme",
-    "Cascade", "PseudoState", "compute_style", "menu_item_cascade",
-    "Rect", "Row", "RowLattice", "panel_half_size",
+    "UIConfig",
+    "UILayout",
+    "UITheme",
+    "Cascade",
+    "PseudoState",
+    "compute_style",
+    "menu_item_cascade",
+    "Rect",
+    "Row",
+    "RowLattice",
+    "panel_half_size",
 ]

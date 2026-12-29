@@ -14,6 +14,7 @@
 协议是结构化子类型（duck typing 的静态声明），面板类显式继承本类以表明
 实现关系，运行期行为不变。Layer0：只依赖 typing，不 import 任何内部模块。
 """
+
 from __future__ import annotations
 
 from typing import Any, Protocol, Tuple, runtime_checkable
@@ -26,6 +27,7 @@ class PanelProtocol(Protocol):
     # ---- 动画状态（由实现类在 __init__ 中初始化为 float / bool）----
     open_amount: float
     closing: bool
+    cfg: Any  # SlimeConfig，由实现类 __init__ 注入；Layer0 不 import config，故用 Any
 
     # ---- 开关与逐帧推进 ----
     def is_active(self) -> bool:
