@@ -10,8 +10,12 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tomllib
 from pathlib import Path
+
+try:  # Python 3.11+ 标准库；3.10 回退第三方 tomli（pyproject 已声明环境标记依赖）
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - 仅在 Python 3.10 走这里
+    import tomli as tomllib  # type: ignore[no-redef]
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
