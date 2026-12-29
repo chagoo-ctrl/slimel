@@ -122,8 +122,11 @@ def test_centered_text_path():
     rect = QRectF(0, 0, 100, 30)
     p = centered_text_path("ab", f, fm, rect)
     br = p.boundingRect()
-    check("居中文字水平中心≈矩形中心", abs(br.center().x() - rect.center().x()) < 0.6)
-    check("居中文字垂直中心≈矩形中心", abs(br.center().y() - rect.center().y()) < 0.6)
+    # 字形包围盒随平台字体度量略有差异（CI 的 Linux 字体与 Windows 不同），
+    # 容差按行高取 10%，避免字体渲染差异把几何居中断言误判为失败。
+    tol = max(0.6, fm.height() * 0.1)
+    check("居中文字水平中心≈矩形中心", abs(br.center().x() - rect.center().x()) < tol)
+    check("居中文字垂直中心≈矩形中心", abs(br.center().y() - rect.center().y()) < tol)
     pl = aligned_text_path("ab", f, fm, rect, Qt.AlignLeft)
     check("左对齐起点贴近左边", pl.boundingRect().left() < br.left())
 
