@@ -29,8 +29,10 @@
 
 import importlib
 import importlib.util
+import json
 import logging
 import re
+import shutil
 import sys
 import threading
 import time
@@ -194,6 +196,11 @@ class ScriptManager:
         # 本地消息总线（外部程序/浏览器扩展 → 脚本 on_message），懒启动；
         # token 每安装随机生成并持久化在 config_dir（不进 git）。
         self.hub = MessageHub(token_file=self.config_dir / "_hub_token.json")
+        # 用户禁用的脚本 id（「设置 → 脚本管理」持久化在 _disabled.json）：
+        # 禁用=不导入、不进「脚本」菜单，但配置/编号/自启记录保留（重启用不漂）。
+        self.disabled_ids: set = set()
+        self.disabled_scripts: dict = {}  # script_id -> {name, type, path, builtin}
+        self._load_disabled()
 
     def shutdown(self):
         """主程序退出时调用：关闭本地消息总线与后台动作线程池（不等待长任务）。"""
@@ -223,11 +230,25 @@ class ScriptManager:
             self.unload_script(sid, reclaim_id=False, ctx=ctx)
         clear_all_registry()
         self.blocked_scripts = []
+        self.disabled_scripts = {}
 
         candidate_dirs = self._scan_script_dirs()
         registered_ids = []
         slot_sizes = {}
         for script_path in candidate_dirs:
+            # 已被用户禁用：不导入、不登记为可用脚本，只记录元信息供「脚本管理」
+            # 展示（编号保留，见下方 rebuild 的 active 集合）。先解析 id 判断，
+            # 避免对禁用脚本执行任何 import（导入=执行脚本代码）。
+            meta, _raw = self._parse_pyproject(script_path)
+            if meta is not None and meta["id"] in self.disabled_ids:
+                self.disabled_scripts[meta["id"]] = {
+                    "name": meta["name"],
+                    "type": meta["type"],
+                    "path": script_path,
+                    "builtin": meta["id"] in BUILTIN_SCRIPT_IDS,
+                }
+                logger.info("[script:%s] 已被用户禁用，跳过加载", meta["id"])
+                continue
             # 最后防线：单个脚本加载的任何未预期异常都不允许炸穿整个加载流程
             try:
                 inst = self.load_script(script_path, ctx=ctx)
@@ -238,11 +259,13 @@ class ScriptManager:
                 registered_ids.append(inst.script_id)
                 slot_sizes[inst.script_id] = inst.slot_size
 
-        # 以登记脚本集合为准校正分配表：已删除脚本的编号被回收，
-        # 现存脚本尽量保留原 base_id（状态文件损坏时也在此自愈）
-        if registered_ids:
+        # 以「已加载 + 已禁用」集合为准校正分配表：已删除脚本的编号被回收，
+        # 现存（含禁用）脚本尽量保留原 base_id（状态文件损坏时也在此自愈）。
+        # 禁用只回收导入，不回收编号，故 disabled id 一并纳入 active 集合（C6）。
+        retained_ids = registered_ids + [sid for sid in self.disabled_ids if sid not in registered_ids]
+        if retained_ids:
             try:
-                self.allocator.rebuild(registered_ids, slot_sizes)
+                self.allocator.rebuild(retained_ids, slot_sizes)
             except IDAllocationError as exc:
                 logger.error("编号表校正失败：%s", exc)
             # rebuild 后统一按最终 base_id 重新注册一遍设置项（register
@@ -259,10 +282,11 @@ class ScriptManager:
                     inst.base_id = new_base
                 inst.settings_spec = register_script_settings(sid, new_base, inst.settings_decl)
         logger.info(
-            "脚本加载完成：登记 %d 个，可用 %d 个，brain 启用 %d 个",
+            "脚本加载完成：登记 %d 个（可用 %d，brain 启用 %d，禁用 %d）",
             len(registered_ids),
             sum(1 for s in self.scripts.values() if not s.broken),
             len(self.active_brains),
+            len(self.disabled_scripts),
         )
         return registered_ids
 
@@ -954,6 +978,217 @@ class ScriptManager:
                 }
             )
         return items
+
+    # ==================== 脚本管理（设置 → 脚本管理） ====================
+    def get_manage_items(self):
+        """返回「脚本管理」页条目：已加载脚本 + 已禁用脚本，按名字字典序。
+
+        字段：script_id / name / type / builtin / state / enabled /
+        missing_deps / error / description / path / can_delete。
+        state ∈ loaded | broken | tripped | disabled。
+        """
+        items = []
+
+        def _state_of(inst):
+            if inst.broken:
+                return "broken"
+            if inst.tripped:
+                return "tripped"
+            return "loaded"
+
+        for inst in sorted(self.scripts.values(), key=lambda s: s.name):
+            items.append(
+                {
+                    "script_id": inst.script_id,
+                    "name": inst.name,
+                    "type": inst.type,
+                    "builtin": inst.script_id in BUILTIN_SCRIPT_IDS,
+                    "state": _state_of(inst),
+                    "enabled": inst.enabled,
+                    "missing_deps": list(inst.missing_deps),
+                    "error": inst.last_error,
+                    "description": inst.description,
+                    "path": inst.path,
+                    "can_delete": inst.script_id not in BUILTIN_SCRIPT_IDS,
+                }
+            )
+        for sid, entry in sorted(self.disabled_scripts.items(), key=lambda kv: str(kv[1].get("name", kv[0]))):
+            items.append(
+                {
+                    "script_id": sid,
+                    "name": entry.get("name", sid),
+                    "type": entry.get("type", TYPE_TOOL),
+                    "builtin": bool(entry.get("builtin", sid in BUILTIN_SCRIPT_IDS)),
+                    "state": "disabled",
+                    "enabled": False,
+                    "missing_deps": [],
+                    "error": None,
+                    "description": "",
+                    "path": entry.get("path"),
+                    "can_delete": sid not in BUILTIN_SCRIPT_IDS,
+                }
+            )
+        return items
+
+    def set_allow_third_party(self, enabled: bool, ctx=None) -> bool:
+        """切换全局「允许第三方脚本」（14012）并立即重载脚本。
+
+        只负责引擎侧：改属性 + 重扫。``user_prefs.json`` 与菜单刷新由
+        SlimeBall._set_allow_third_party 编排（本模块不碰偏好文件）。
+        """
+        self.allow_third_party = bool(enabled)
+        self.load_all(ctx=ctx)
+        return self.allow_third_party
+
+    def disable_script(self, script_id: str, ctx=None) -> bool:
+        """禁用脚本：不加载、不进「脚本」菜单；配置 / 编号 / 自启记录保留。"""
+        inst = self.scripts.get(script_id)
+        if inst is None:
+            return False
+        # reclaim_id=False：保留编号，重启用后 base_id 不漂（C6）
+        self.unload_script(script_id, reclaim_id=False, ctx=ctx)
+        self.disabled_ids.add(script_id)
+        self.disabled_scripts[script_id] = {
+            "name": inst.name,
+            "type": inst.type,
+            "path": inst.path,
+            "builtin": script_id in BUILTIN_SCRIPT_IDS,
+        }
+        self._save_disabled()
+        logger.info("[script:%s] 已禁用（不加载，配置/编号/自启保留）", script_id)
+        return True
+
+    def enable_script(self, script_id: str, ctx=None) -> bool:
+        """重新启用被禁用的脚本；加载失败（全局拦/缺依赖/导入错）返回 False。"""
+        if script_id not in self.disabled_ids:
+            return False
+        entry = self.disabled_scripts.get(script_id)
+        path = entry.get("path") if entry else self._find_script_path(script_id)
+        self.disabled_ids.discard(script_id)
+        self.disabled_scripts.pop(script_id, None)
+        self._save_disabled()
+        if path is None:
+            logger.warning("[script:%s] 启用失败：未找到脚本目录", script_id)
+            return False
+        try:
+            inst = self.load_script(path, ctx=ctx)
+        except Exception:  # noqa: BLE001 - 单脚本启用失败不炸主流程
+            logger.error("[script:%s] 启用时发生未预期异常", script_id, exc_info=True)
+            inst = None
+        if inst is None:
+            # 第三方被全局拦（进 blocked）/ 元数据非法 / 导入失败，均视为启用未成功
+            logger.warning("[script:%s] 启用失败：加载返回空", script_id)
+            return False
+        # load_script 内部已 ensure_capacity；校正一次分配表保持与现存脚本一致
+        self._rebuild_allocations()
+        logger.info("[script:%s] 已重新启用", script_id)
+        return True
+
+    def delete_script(self, script_id: str, ctx=None):
+        """删除脚本目录并清理记录，返回 ``(成功, 原因)``。
+
+        守卫：内置脚本不可删；目标必须是 ``script_dir`` 下的直属脚本目录；
+        符号链接 / 越界路径拒绝；删除前先卸载（含在飞动作 drain 与停自启）。
+        自启勾选记录的清除由 ``AutostartHost.forget`` 在 UI 层调用（本模块
+        不 import autostart，遵守架构护栏）。
+        """
+        if script_id in BUILTIN_SCRIPT_IDS:
+            return False, "内置脚本不可删除"
+        inst = self.scripts.get(script_id)
+        path = inst.path if inst is not None else None
+        if path is None:
+            entry = self.disabled_scripts.get(script_id)
+            path = entry.get("path") if entry else self._find_script_path(script_id)
+        if path is None:
+            return False, "未找到脚本目录"
+
+        # 先拦符号链接（resolve 会跟随链接、导致越界判断混淆），再按真实路径
+        # 校验必须落在脚本根目录下；Windows junction 由 resolve 后的越界判断兜底。
+        if path.is_symlink():
+            return False, "拒绝删除：脚本目录是符号链接"
+        resolved_root = self.script_dir.resolve()
+        try:
+            resolved = path.resolve()
+        except OSError as exc:
+            return False, f"路径解析失败：{exc}"
+        if resolved.parent != resolved_root:
+            return False, "拒绝删除：脚本目录不在脚本根目录下"
+
+        # 先卸载（内部已 reclaim 编号 + 停自启服务 + 等在飞动作清空）
+        if inst is not None:
+            self.unload_script(script_id, reclaim_id=True, ctx=ctx)
+        else:
+            self.allocator.reclaim(script_id)
+
+        # 清禁用记录与脚本配置
+        self.disabled_ids.discard(script_id)
+        self.disabled_scripts.pop(script_id, None)
+        self._save_disabled()
+        try:
+            self.config_store.drop(script_id)
+        except Exception:  # noqa: BLE001 - 配置清理失败不阻断目录删除
+            logger.warning("[script:%s] 清理脚本配置失败", script_id, exc_info=True)
+
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            return False, f"删除失败：{exc}"
+
+        logger.info("[script:%s] 已删除脚本目录并清理配置/编号/禁用记录", script_id)
+        return True, ""
+
+    def _rebuild_allocations(self):
+        """以「已加载 + 已禁用」为准重建编号表；disabled id 保留原编号。"""
+        ids = list(self.scripts.keys()) + [sid for sid in self.disabled_ids if sid not in self.scripts]
+        slots = {sid: s.slot_size for sid, s in self.scripts.items()}
+        if ids:
+            try:
+                self.allocator.rebuild(ids, slots)
+            except IDAllocationError as exc:
+                logger.error("编号表校正失败：%s", exc)
+
+    def _find_script_path(self, script_id: str):
+        """按 id 在脚本目录里找脚本包目录；找不到返回 None。"""
+        for child in self._scan_script_dirs():
+            meta, _raw = self._parse_pyproject(child)
+            if meta is not None and meta["id"] == script_id:
+                return child
+        return None
+
+    def _load_disabled(self):
+        """从 ``config_dir/_disabled.json`` 读取禁用脚本 id；损坏自愈。"""
+        path = self.config_dir / "_disabled.json"
+        self.disabled_ids = set()
+        if not path.exists():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("根节点必须是 JSON 对象")
+            raw = data.get("disabled", [])
+            if not isinstance(raw, list):
+                raise ValueError("disabled 必须是数组")
+            self.disabled_ids = {str(sid) for sid in raw if str(sid).strip() and _ID_RE.match(str(sid).strip())}
+        except Exception as exc:  # noqa: BLE001 - 损坏文件必须自愈，不阻断启动
+            bak = path.with_suffix(".json.bak")
+            logger.error("禁用脚本状态文件损坏（%s），备份到 %s 后重建", exc, bak.name)
+            try:
+                path.replace(bak)
+            except OSError:
+                pass
+            self.disabled_ids = set()
+
+    def _save_disabled(self):
+        """原子落盘禁用脚本 id；失败只记日志，不把异常抛回菜单点击链路。"""
+        path = self.config_dir / "_disabled.json"
+        payload = {"version": 1, "disabled": sorted(self.disabled_ids)}
+        try:
+            self.config_dir.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            logger.error("禁用脚本状态落盘失败：%s", exc)
 
     def flush_config(self):
         """主循环定期 / 退出时调用，落盘脚本配置。"""

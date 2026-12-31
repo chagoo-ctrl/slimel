@@ -297,6 +297,17 @@ class AutostartHost:
             return
         self._schedule_timer(ctx, script_id, 0)
 
+    def forget(self, script_id: str) -> None:
+        """删除脚本时移除其自启勾选记录并清理运行期状态。"""
+        self.state.forget(script_id)
+        self.state.save()
+        self._cancel_timer(script_id)
+        self._script_epochs.pop(script_id, None)
+        with self._started_lock:
+            self._started.discard(script_id)
+            self._starting.discard(script_id)
+            self._pending_stops.discard(script_id)
+
     # ------------------------------------------------------------------
     # 启停编排
     # ------------------------------------------------------------------

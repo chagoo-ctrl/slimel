@@ -33,7 +33,7 @@ from slime.autostart import AutostartHost
 from slime.behavior import BehaviorHost
 from slime.behavior.body.path import begin_body_path_cache
 from slime.boundary import ScreenBoundary
-from slime.config.persist import apply_prefs, load_prefs, prefs_path, toggle_bool_pref
+from slime.config.persist import apply_prefs, load_prefs, prefs_path, save_pref, toggle_bool_pref
 from slime.containers import EyeState, FrameCache, IntentFields, KinematicState, LegacyFields, MembraneState
 from slime.containers.menu_snapshot import clear as clear_menu_snapshot
 from slime.input_router import MouseVelocityTracker, PressAction, hit_body, route_move, route_press, route_release
@@ -275,6 +275,25 @@ class SlimeBall(LegacyFields, QWidget):
         self.cfg.refract_enabled = toggle_bool_pref(self._prefs_path, "refract_enabled", self.cfg.refract_enabled)
         self._apply_capture_state()
         self._refresh_menu_keep_page()
+        return True
+
+    def _set_allow_third_party(self, enabled: bool) -> bool:
+        """菜单回调接缝：切换 14012「允许第三方脚本」并立即重载脚本。
+
+        三处同步：``user_prefs.json``（save_pref）→ cfg → script_mgr；随后
+        重载脚本、重置自启调度并刷新菜单。``_prefs_path is None`` 的嵌入 /
+        测试模式不写盘（只改内存），仍按成功返回。
+        """
+        enabled = bool(enabled)
+        if self._prefs_path is not None:
+            save_pref(self._prefs_path, "allow_third_party_scripts", enabled)
+        self.cfg.allow_third_party_scripts = enabled
+        self.script_mgr.set_allow_third_party(enabled, ctx=self)
+        autostart = getattr(self, "autostart", None)
+        if autostart is not None:
+            autostart.reset_after_reload(self)
+        self._refresh_menu_keep_page()
+        _logger.warning("允许第三方脚本 已切换为 %s", enabled)
         return True
 
     def _apply_capture_state(self):

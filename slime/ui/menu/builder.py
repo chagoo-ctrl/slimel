@@ -55,6 +55,11 @@ def build_settings_submenu(host: "SlimeBall") -> List[Tuple[str, object]]:
         # 子页：逐脚本勾选是否随主程序启动 + 本次启动/停止入口
         ("开机自启动", ("submenu", host.autostart.build_menu(host))),
     ]
+    # 脚本管理子页：14012 全局开关 + 逐脚本启停/删除（getattr 兜底老测试桩，
+    # 避免无 script_host 的 FakeHost 打挂 test_refract_switch / test_autostart）。
+    script_host = getattr(host, "script_host", None)
+    if script_host is not None and callable(getattr(script_host, "build_manage_menu", None)):
+        items.append(("脚本管理", ("submenu", script_host.build_manage_menu(host))))
     update = getattr(host, "update_service", None)
     if update is not None:
         items.append(("更新", ("submenu", update.build_menu(host))))

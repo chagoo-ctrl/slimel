@@ -16,6 +16,7 @@
 | `_bg_pix` | vision.frame_sources | render.layers.background_refraction |
 | `_body_path_cache` | behavior.body.path | — |
 | `_cursor_hs` | vision.frame_sources | render.layers.cursor_mirror |
+| `_cursor_mirror_cache` | render.layers.cursor_mirror | — |
 | `_cursor_pm` | vision.frame_sources | render.layers.cursor_mirror |
 | `_cursor_pos` | — | panels.form_view, render.layers.cursor_mirror, ui.menu.ports |
 | `_edge_table_cache` | vision.lens | — |
@@ -39,6 +40,7 @@
 | `_tdeform` | behavior.effects, states | behavior.springs |
 | `_tpx` | behavior.effects | behavior.springs |
 | `_tpy` | behavior.effects | behavior.springs |
+| `_xframe_edge` | vision.lens | — |
 | `ax` | states | behavior.body.path |
 | `ax_v` | states | — |
 | `ay` | states | behavior.body.path |
@@ -56,7 +58,7 @@
 | `by` | states | behavior.effects, input_router |
 | `by_v` | states | — |
 | `capture` | — | vision.frame_sources |
-| `cfg` | — | behavior.body.path, behavior.busy_wave, behavior.controllers.wander, behavior.effects, behavior.eye, behavior.springs, input_router, panels.form_view, render.layers.body, render.layers.cursor_mirror, render.layers.face, render.layers.glass_edge, render.layers.glow, render.layers.refraction, render.layers.ripples, render.layers.specular, script_host, states, ui.menu.ports, ui.menu.view, vision.frame_sources, vision.lens |
+| `cfg` | — | behavior.body.path, behavior.busy_wave, behavior.controllers.wander, behavior.effects, behavior.eye, behavior.springs, input_router, panels.form_view, render.layers.background_refraction, render.layers.body, render.layers.cursor_mirror, render.layers.face, render.layers.glass_edge, render.layers.glow, render.layers.refraction, render.layers.ripples, render.layers.specular, script_host, states, ui.menu.ports, ui.menu.view, vision.frame_sources, vision.lens |
 | `cx` | — | behavior.body.path, behavior.controllers.demo, behavior.controllers.wander, behavior.effects, behavior.eye, panels.panel_base, shapes.boolean, states |
 | `cy` | — | behavior.body.path, behavior.controllers.demo, behavior.controllers.wander, behavior.effects, behavior.eye, panels.panel_base, shapes.boolean, states |
 | `deform` | behavior.springs, states | behavior.body.deform, behavior.effects, render.layers.glow |

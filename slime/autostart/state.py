@@ -66,6 +66,10 @@ class AutostartStateStore:
         """写入内存状态（调用 :meth:`save` 才落盘）。"""
         self._enabled[str(script_id)] = bool(enabled)
 
+    def forget(self, script_id: str) -> None:
+        """删除脚本时移除其自启勾选记录（调用 :meth:`save` 才落盘）。"""
+        self._enabled.pop(str(script_id), None)
+
     def snapshot(self) -> Dict[str, bool]:
         """返回当前全部记录的副本（测试/诊断用）。"""
         return dict(self._enabled)

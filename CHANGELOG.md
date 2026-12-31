@@ -108,6 +108,35 @@
 
 ---
 
+## [0.2.3] - 2026-12-31（设置 → 脚本管理）
+
+> 基线 0.2.2（287 passed / 10 skipped，覆盖率 78.09%）。补齐 14012「允许第三方脚本」
+> 缺失的设置交互入口：右键菜单「设置」子级新增「脚本管理」子页，支持全局开关、
+> 逐脚本启用/禁用与删除。
+
+### Added
+- **设置 → 脚本管理入口**：`build_settings_submenu` 在「开机自启动」之后新增
+  「脚本管理」子菜单（`getattr(host, "script_host", None)` 兜底，无 script_host 的
+  测试宿主不崩）。
+- **全局开关交互（14012）**：管理页首行显示「允许第三方脚本：开/关」；开启走
+  「开启第三方脚本」风险确认页（确认后 `save_pref` 落盘 → 改 `cfg` → `set_allow_third_party`
+  → `reset_after_reload` → 刷新菜单保持当前页）；关闭直接生效、不弹确认。
+- **逐脚本启用 / 禁用**：管理页列出全部脚本（内置 + 第三方），每脚本进子页可
+  「○ 禁用脚本」/「✓ 启用脚本」。禁用 = 不加载（不 import、不进「脚本」菜单），
+  保留配置与编号（`unload_script(reclaim_id=False)` + `disabled_ids`，`allocator.rebuild`
+  一并传保留 id 防编号漂移），并持久化到 `_disabled.json`（`{"version":1,"disabled":[...]}`，
+  tmp + `os.replace` 原子写，损坏自动备份 `.bak` 自愈）。内置脚本仅可禁用、不可删除。
+- **删除脚本**：仅第三方可删，二次确认（「删除脚本·<name>」→「✓ 确认删除」），
+  删除后一并清配置（`config_store.drop`）、编号（allocator 回收）、自启勾选
+  （`autostart.forget`）与禁用记录。
+
+### Security
+- **删除路径守卫**：`ScriptManager.delete_script` 拒绝内置脚本、符号链接、以及
+  resolve 后不在脚本根目录下的路径（拦 Windows junction 越界）；`shutil.rmtree` 抛
+  `OSError` 时返回失败且不删一半、不清任何记录。
+
+---
+
 ## [0.2.1] - Unreleased（工程硬化）
 
 ### Perf

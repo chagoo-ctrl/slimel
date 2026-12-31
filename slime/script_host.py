@@ -114,7 +114,7 @@ class ScriptMenuHost:
         if blocked:
             names = "、".join(sid for sid, _ in blocked[:3])
             more = f" 等 {len(blocked)} 个" if len(blocked) > 3 else ""
-            items.append((f"⚠ 第三方脚本已禁用：{names}{more}（设置→允许第三方脚本）", None))
+            items.append((f"⚠ 第三方脚本已禁用：{names}{more}（设置→脚本管理）", None))
         items.append(("— 刷新脚本列表", ctx._reload_scripts))
         items.append(("— 打开脚本目录", lambda: open_script_dir(ctx.script_mgr.script_dir)))
         return items
@@ -130,6 +130,67 @@ class ScriptMenuHost:
                 cb = None  # 禁用项（如运行中）：点击无反应、不关闭菜单
             acts.append((act["label"], cb))
         return acts
+
+    # ------------------------------------------------------------------
+    # 脚本管理子页（设置 → 脚本管理）
+    # ------------------------------------------------------------------
+    def build_manage_menu(self, ctx: "SlimeBall") -> List[MenuItem]:
+        """构建「设置 → 脚本管理」子页：全局开关 + 逐脚本管理入口。"""
+        items: List[MenuItem] = [("— 运行权限（全局）", None)]
+        allow = bool(getattr(ctx.script_mgr, "allow_third_party", False))
+        mark = "✓" if allow else "○"
+        tail = "开" if allow else "关（仅内置脚本）"
+        items.append((f"{mark} 允许第三方脚本：{tail}", lambda: self.toggle_allow_third_party(ctx)))
+
+        blocked = getattr(ctx.script_mgr, "blocked_scripts", None) or []
+        if blocked:
+            names = "、".join(sid for sid, _ in blocked[:3])
+            more = f" 等 {len(blocked)} 个" if len(blocked) > 3 else ""
+            items.append((f"⚠ 已拦截 {len(blocked)} 个第三方脚本：{names}{more}", None))
+
+        items.append(("— 脚本列表（点开管理）", None))
+        records = ctx.script_mgr.get_manage_items()
+        if not records:
+            items.append(("（没有脚本）", None))
+        for item in records:
+            sid = item["script_id"]
+            name = item["name"]
+            builtin = "内置" if item["builtin"] else "第三方"
+            # 子页标题固定为「脚本·名称（内置/第三方 · type）」，不带 ✓/○/⚠
+            # 状态前缀，保证 replace_root 按标题路径能逐字恢复本页（C3）。
+            label = f"脚本·{name}（{builtin} · {item['type']}）"
+            items.append((label, ("submenu", self.build_script_manage_items(ctx, sid))))
+        items.append(("— 刷新脚本列表", ctx._reload_scripts))
+        items.append(("— 打开脚本目录", lambda: open_script_dir(ctx.script_mgr.script_dir)))
+        return items
+
+    def build_script_manage_items(self, ctx: "SlimeBall", script_id: str) -> List[MenuItem]:
+        """构建单个脚本的管理子页：状态 + 启停 + 删除。"""
+        record = next((r for r in ctx.script_mgr.get_manage_items() if r["script_id"] == script_id), None)
+        if record is None:
+            return [("脚本不存在", None)]
+        state = record["state"]
+        if state == "disabled":
+            status = "已禁用"
+        elif state == "broken":
+            status = f"异常：{record.get('error') or '加载失败'}"
+        elif state == "tripped":
+            status = "已熔断（可重新启用）"
+        else:
+            status = "启用中"
+        items: List[MenuItem] = [(f"状态：{status}", None)]
+        if state == "disabled":
+            items.append(("✓ 启用脚本", lambda x=script_id: self.toggle_script_enabled(ctx, x)))
+        else:
+            items.append(("○ 禁用脚本", lambda x=script_id: self.toggle_script_enabled(ctx, x)))
+        if record["can_delete"]:
+            items.append(("🗑 删除脚本…", lambda x=script_id: self.open_delete_confirm(ctx, x)))
+        else:
+            items.append(("（内置脚本不可删除）", None))
+        description = record.get("description")
+        if description:
+            items.append((description, None))
+        return items
 
     # ------------------------------------------------------------------
     # 菜单回调
@@ -171,6 +232,90 @@ class ScriptMenuHost:
         inst = ctx.script_mgr.get_script(script_id)
         if inst is not None:
             _logger.error("脚本 %s 当前不可用：%s", script_id, inst.last_error)
+
+    # ------------------------------------------------------------------
+    # 脚本管理回调（设置 → 脚本管理）
+    # ------------------------------------------------------------------
+    def toggle_allow_third_party(self, ctx: "SlimeBall") -> bool:
+        """菜单回调：切换「允许第三方脚本」。开启走确认页，关闭直接生效。"""
+        if getattr(ctx.script_mgr, "allow_third_party", False):
+            return self._apply_allow_third_party(ctx, False)
+        return self.open_allow_confirm(ctx)
+
+    def open_allow_confirm(self, ctx: "SlimeBall") -> bool:
+        """菜单回调：开启第三方脚本前的风险确认页（保持菜单打开）。"""
+        blocked = getattr(ctx.script_mgr, "blocked_scripts", None) or []
+        names = "、".join(sid for sid, _ in blocked)
+        items: List[MenuItem] = [
+            ("⚠ 第三方脚本将以完整权限在主进程内运行", None),
+            ("（无沙箱，等同主程序全权限）", None),
+            ("请只开启来源可信的脚本", None),
+            ("", None),
+        ]
+        if names:
+            items.append((f"将被加载的第三方脚本：{names}", None))
+        items.append(("✓ 确认开启", lambda: self._apply_allow_third_party(ctx, True)))
+        items.append(("✗ 取消", ("back",)))
+        ctx.menu.goto_page("开启第三方脚本", items, add_back=False)
+        return True
+
+    def _apply_allow_third_party(self, ctx: "SlimeBall", enabled: bool) -> bool:
+        """落地 14012 开关；主窗口接缝负责落盘 + 重载 + 刷新菜单。"""
+        setter = getattr(ctx, "_set_allow_third_party", None)
+        if not callable(setter):
+            _logger.error("SlimeBall 缺少 _set_allow_third_party 接缝")
+            return False
+        setter(enabled)
+        return True
+
+    def toggle_script_enabled(self, ctx: "SlimeBall", script_id: str) -> bool:
+        """菜单回调：切换脚本启用/禁用，刷新根菜单并保持当前子页。"""
+        mgr = ctx.script_mgr
+        record = next((r for r in mgr.get_manage_items() if r["script_id"] == script_id), None)
+        if record is None:
+            return True
+        if record["state"] == "disabled":
+            mgr.enable_script(script_id, ctx=ctx)
+        else:
+            mgr.disable_script(script_id, ctx=ctx)
+        autostart = getattr(ctx, "autostart", None)
+        if autostart is not None:
+            autostart.reset_after_reload(ctx, script_id)
+        ctx.menu.replace_root(self._build_root_items())
+        return True
+
+    def open_delete_confirm(self, ctx: "SlimeBall", script_id: str) -> bool:
+        """菜单回调：删除脚本前的二次确认页。"""
+        record = next((r for r in ctx.script_mgr.get_manage_items() if r["script_id"] == script_id), None)
+        if record is None:
+            return True
+        path_str = str(record.get("path")) if record.get("path") else "（未知）"
+        items: List[MenuItem] = [
+            (f"⚠ 将永久删除脚本目录：{path_str}", None),
+            ("同时清除其配置、设置编号、自启与禁用记录", None),
+            ("此操作不可恢复", None),
+            ("", None),
+            ("✓ 确认删除", lambda x=script_id: self.do_delete(ctx, x)),
+            ("✗ 取消", ("back",)),
+        ]
+        ctx.menu.goto_page(f"删除脚本·{record['name']}", items, add_back=False)
+        return True
+
+    def do_delete(self, ctx: "SlimeBall", script_id: str) -> bool:
+        """菜单回调：执行删除；成功回管理页，失败原地展示原因。"""
+        ok, reason = ctx.script_mgr.delete_script(script_id, ctx=ctx)
+        if not ok:
+            ctx.menu.replace_page("删除结果", [(f"✗ {reason}", None), ("← 返回", ("back",))], add_back=False)
+            return True
+        autostart = getattr(ctx, "autostart", None)
+        if autostart is not None:
+            autostart.forget(script_id)
+        # 目录已删，重扫校正编号与菜单（该脚本不再被加载）
+        ctx.script_mgr.load_all(ctx=ctx)
+        if autostart is not None:
+            autostart.reset_after_reload(ctx)
+        ctx.menu.replace_root(self._build_root_items())
+        return True
 
     # ------------------------------------------------------------------
     # 缺依赖自动安装（pip 状态机）

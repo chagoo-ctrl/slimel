@@ -204,3 +204,17 @@ class ScriptConfigStore:
                 logger.error("脚本 %s 卸载落盘失败：%s", script_id, exc)
         self._cache.pop(script_id, None)
         self._dirty.discard(script_id)
+
+    def drop(self, script_id):
+        """删除脚本时**永久清除**其配置文件与缓存（不同于 unload 的保留策略）。
+
+        先落盘/丢弃残留，再删除磁盘上的 ``<script_id>.json``；失败只记日志，
+        不把异常抛回删除链路（目录删除仍可继续）。
+        """
+        self.unload(script_id)
+        path = self._path(script_id)
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError as exc:
+            logger.error("脚本 %s 配置删除失败：%s", script_id, exc)

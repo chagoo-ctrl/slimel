@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "slimel"
-version = "0.2.2"
+version = "0.2.3"
 description = "像素风天蓝色发光水球悬浮球 — PySide6 透明置顶桌面宠物"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -111,6 +111,7 @@ testpaths = [
     "test_runtime_hardening.py",
     "test_thread_guard.py",
     "test_script_lifecycle.py",
+    "test_script_manage.py",
     "test_update_service_busy.py",
     "test_autostart_shutdown.py",
     "test_version_consistency.py",
